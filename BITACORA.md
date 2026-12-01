@@ -956,3 +956,41 @@ Total **$1.064.000**. No se tocaron: anularlas (NC) es una decisión de Pablo co
 **Publicado:** `main` = `3c1b5c9`, `/health` = `2026-11-INGRESOS-NO-FACTURADOS`; `/nunca-facturar` (25), `/historial` y `/facturas-remitos` responden bien. Se va a ver en la próxima corrida del extracto.
 
 **Lista de «nunca facturar»:** se sumó Martín (20296794768, empleado; no es Jonatan Ponce, el cliente, 20365563897). Total: 25.
+
+## 22. Extracto de la cuenta corriente Santander (segunda cuenta) — 01/12/2026
+
+**Pedido de Pablo:** que el sistema haga con la cuenta corriente comercial lo mismo que con la cuenta única: leer el extracto, facturar los ingresos y mandarle al contador todas las percepciones. Las facturas de esa cuenta salen **con artículos de Queruclor** (los de las facturas de compra A 00005-00051905 y 00051906 del 12/11). Hoy 1/12 sube el extracto de noviembre y tiene que facturarse con fecha de noviembre.
+
+**El archivo (`descargaUltimosMovimientos.xls`):** no es Excel: texto separado por tabulaciones, latin1, con dos bloques («Movimientos del Día» sin saldo y «Últimos Movimientos» con saldo). Negativos entre paréntesis. Por el lector de Excel se leía MAL (0 transferencias, 0 impuestos; y si pasara, 128.272,00 → 128,27 y referencias sin ceros).
+
+**Lector propio (`lib/extracto-cuenta-corriente.js`):**
+- Se reconoce por el contenido, no por el nombre.
+- Une los dos bloques sin repetir y controla que el saldo encadene fila por fila; si no encadena, el análisis falla con mensaje y no se factura nada.
+- Separa: transferencias recibidas (a facturar), transferencias desde el CUIT del titular (`propia`: entre cuentas propias, nunca se facturan), otros créditos, e impuestos/gastos con `ImpBanco.clasificarMovimiento()`.
+- Devuelve `cuenta = { tipo: "corriente", numero, nombre, corta: "CC 533-027576/1", catalogo: "queruclor" }`; el análisis lo pone en `job.cuenta`, la app lo guarda y lo devuelve al facturar (`req.body.cuenta`, saneado: solo valores conocidos).
+
+**Facturación:**
+- `buildItemsParaMonto(monto, catalogo)`: con `"queruclor"` usa `data/catalogo-queruclor.json` (31 artículos, precio de venta del catálogo publicado de la app, lista del 1/11, margen 23,5 %; los costos de las facturas de compra coinciden al centavo con ese catálogo). Se factura **por caja completa**: precio = unitario × unidades por caja, cantidades en cajas.
+- `lib/items-extracto.js`: ningún renglón deja un resto menor que la caja más barata (−12 %), y el armado se reintenta hasta 30 veces hasta que todos los renglones queden dentro del ±12 % de lista. Probado con 331 montos (los 31 reales y 300 al azar).
+- `condicion_venta` = «Transferencia Bancaria · EXTRACTO CC» (sigue conteniendo «EXTRACTO» para los controles de siempre).
+- Transferencias desde el CUIT propio: marcadas `excluido = {motivo: "propia"}` en el análisis (la app muestra «Cuenta propia», sin botón de nunca facturar) y salteadas en el trabajo.
+- Deduplicación por referencia: ahora exige también el mismo CUIT (con dos bancos una referencia podría repetirse).
+- Fechas: igual que siempre (ARCA deja 5 días para atrás y no retrocede en la secuencia). Hoy 1/12 con la última factura A-201 del 30/11 → todas salen 30/11/2026 (período noviembre). **Si alguien emite una factura con fecha de diciembre antes de la corrida, estas pasarían a diciembre.**
+
+**Caja (`lib/facturas-otro-canal.js`, regla 5):** una transferencia por el importe exacto (±$2) de una factura de la Caja/manual del período, desde OTRO CUIT, queda «posible» (no se factura sola). Caso real: Débora García $1.156.935 el 20/11 = factura FA-A-00005-00000142 a Sosa Mauro Javier del mismo día.
+
+**Contador (`lib/impuestos-bancarios.js`):**
+- Regímenes nuevos: percepción IIBB BA (sobre comisiones), IVA facturado por el banco (crédito fiscal), impuesto de sellos, intereses por descubierto (con período devengado), comisiones, seguro de vida saldo deudor, cuotas de préstamo. Tipos: `retencion` (deducible), `gasto` (Ganancias), `pago` (informativo).
+- Cada movimiento de la cuenta corriente lleva `cuenta` y su huella la incluye; la cuenta única conserva las huellas ya registradas.
+- Hoja: 6 indicadores, resumen **por período y por cuenta** (filas «Noviembre 2026 · Cta. única» y «… · CC 533-027576/1»), columna «Cuenta» en el detalle, «Dónde se computa» con los regímenes nuevos. Fórmulas con resultado guardado.
+- Email: «deducible … · gastos bancarios … · pagos ARBA/AFIP/préstamos …». Hoja «Ingresos no facturados»: grupo nuevo «Entre cuentas propias»; rótulo de cuenta en «Extracto Bancario» e «Ingresos».
+
+**App (FacturacionML, sw v55):** `extCuenta` del análisis se manda en los dos pedidos de facturar; aviso «Cuenta corriente … Las facturas salen con artículos de Queruclor»; etiqueta «Cuenta propia»; resumen de impuestos con gastos bancarios.
+
+**Pruebas (todas sin red, datos ficticios; el archivo real queda fuera del repo):**
+- `scripts/probar-cuenta-corriente.js` **45/45**: reconocimiento, números, referencias con ceros, saldo encadenado (y roto), transferencias/propias/otros créditos, 12 regímenes, huellas, 331 armados de artículos, archivo real (89 movimientos, 33 transferencias $5.617.705, 2 propias $1.300.000, impuestos 15/14/13/2/2/2/2/2/2/1), hoja con las dos cuentas.
+- `probar-impuestos-bancarios` 29/29 · `probar-ingresos-extracto` 30/30 · `probar-otro-canal` 26/26 · Ornella 23/23 · nunca 13/13 · remitos 41/41.
+- **Ensayo local del flujo real** (análisis + trabajo de facturación de `index.js` vía vm, con ARCA, base, PDF y email simulados, sobre el archivo real): 33 transferencias → 30 emitidas por $3.160.770, todas con `CbteFch` 20261130 y «EXTRACTO CC», artículos de Queruclor y cada factura cerrando al centavo; omitidas 2 propias + Débora (posible Caja); 0 errores; hoja de ingresos: 30 facturadas · 2 entre cuentas propias · 1 a revisar = 33 / $5.617.705.
+- Hoja del contador exportada a PDF desde Excel y revisada.
+
+**Pendiente de publicar** (servidor `cuenta-corriente` = `7edaf2b`, app rama `cuenta-corriente`). Después de publicar: probar el análisis del archivo real en el sitio de PRUEBA (lee del servidor real, facturación simulada) antes de que Pablo facture.
