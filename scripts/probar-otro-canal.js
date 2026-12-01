@@ -24,6 +24,13 @@ const fa = (comprobante, cuit, total, fecha, extra = {}) => Object.assign({ comp
   t("dos facturas iguales al mismo CUIT y dos transferencias: cada una con la suya (nada queda libre, nada se duplica)", r.marcas.every(m => m && m.tipo === "caja") && new Set(r.marcas.map(m => m.comprobante)).size === 2, r.marcas);
   r = C.emparejar([tr("2026-11-10", 100000, "27228752563")], [fa("FA-M-00005-00000635", "27228752563", 173624.01, "2026-11-01", { origen: "manual", remito: "" })]);
   t("factura manual (no de la Caja) del mismo CUIT con otro importe → «posible» y lo dice", r.marcas[0] && r.marcas[0].tipo === "posible" && /otro canal/.test(r.marcas[0].motivo), r.marcas);
+  /* 01/12/2026: regla 5, importe exacto desde otro CUIT (caso real de la cuenta corriente: Débora García paga la factura a Sosa). */
+  r = C.emparejar([tr("2026-11-20", 1156935, "20302644099", "debora elizabeth garcia")], [fa("FA-A-00005-00000142", "20352345165", 1156935, "2026-11-20", { nombre: "SOSA MAURO JAVIER" })]);
+  t("otro CUIT pero el importe EXACTO de una factura de la Caja del período → «posible», con el comprobante y el nombre facturado", r.marcas[0] && r.marcas[0].tipo === "posible" && /FA-A-00005-00000142/.test(r.marcas[0].motivo) && /SOSA/.test(r.marcas[0].motivo) && /otro CUIT/.test(r.marcas[0].motivo), r.marcas);
+  r = C.emparejar([tr("2026-11-20", 1156935, "20302644099", "debora"), tr("2026-11-21", 1156935, "20352345165", "sosa")], [fa("FA-A-00005-00000142", "20352345165", 1156935, "2026-11-20")]);
+  t("si el propio CUIT facturado también transfirió el importe exacto, la factura es de él («caja») y la otra queda libre", r.marcas[1] && r.marcas[1].tipo === "caja" && r.marcas[0] === null, r.marcas);
+  t("importe casi igual (±$2) también cuenta; uno distinto, no", C.emparejar([tr("2026-11-20", 1156934, "20302644099", "d")], [fa("FA-A-00005-00000142", "20352345165", 1156935, "2026-11-20")]).marcas[0] !== null && C.emparejar([tr("2026-11-20", 1100000, "20302644099", "d")], [fa("FA-A-00005-00000142", "20352345165", 1156935, "2026-11-20")]).marcas[0] === null);
+  t("fuera de la ventana no se relaciona aunque el importe sea exacto", C.emparejar([tr("2026-08-01", 1156935, "20302644099", "d")], [fa("FA-A-00005-00000142", "20352345165", 1156935, "2026-11-20")]).marcas[0] === null);
 
   console.log("\n2 · Nombre en el email y subconjuntos");
   t("«carlos daniel gimenez» ↔ carlosgimenez358@…", C.nombreEnEmail("carlos daniel gimenez", "carlosgimenez358@gmail.com"));

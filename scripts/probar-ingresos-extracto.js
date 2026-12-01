@@ -66,6 +66,14 @@ t("omitida en la corrida por duplicada → «Ya facturada antes» con el comprob
   t("la factura de esta corrida queda reservada: la otra transferencia igual queda «Sin facturar»", F2[0].grupo === "SIN" && F2[1].grupo === "CORRIDA", F2.map(f => f.grupo));
 }
 
+{ /* 01/12/2026: transferencia desde otra cuenta del mismo titular (cuenta única ↔ cuenta corriente). */
+  const F3 = I.clasificar({ todas: [{ fecha: "2026-11-13", nombre: "pablo daniel santamari", cuit: "23332382314", monto: 1000000, referencia: "P1" }], resultados: [{ ok: true, skipped: true, propia: true, cuit: "23332382314", referencia: "P1", montoTransf: 1000000, motivo: "Transferencia entre cuentas propias (mismo CUIT): no es una venta" }] });
+  const F4 = I.clasificar({ todas: [{ fecha: "2026-11-22", nombre: "pablo daniel santamari", cuit: "23332382314", monto: 300000, referencia: "P2" }] });
+  t("transferencia desde la cuenta propia (CUIT del titular) → «Entre cuentas propias», venga o no de la corrida", F3[0].grupo === "PROPIA" && F4[0].grupo === "PROPIA" && /propias/.test(F4[0].respaldo), [F3[0], F4[0]]);
+  const R4 = I.resumen(F4);
+  t("… cuenta como sin factura y el email lo dice", R4.noFacturado.cantidad === 1 && /entre cuentas propias 1/.test(I.textoEmail(R4)), I.textoEmail(R4));
+}
+
 console.log("\n2 · Resumen");
 const R = I.resumen(F);
 const totalT = T.reduce((s, x) => s + x.monto, 0);

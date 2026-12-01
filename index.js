@@ -31,6 +31,7 @@ const Ornella = require("./lib/conciliar-ornella");
 const OtroCanal = require("./lib/facturas-otro-canal");
 const Nunca = require("./lib/nunca-facturar");
 const Ingresos = require("./lib/ingresos-extracto");
+const CtaCte = require("./lib/extracto-cuenta-corriente");   // 01/12/2026: extracto de la cuenta corriente (texto tabulado .xls)
 
 // ── Generador de PDF local (Chromium de puppeteer, A4 con paginación propia) ──
 async function crearPdfLocal(html, _fileName) {
@@ -60,7 +61,7 @@ const app = express();
 app.use(express.json({ limit: "50mb" }));
 app.use(cors());
 
-const APP_VERSION = "2026-11-INGRESOS-NO-FACTURADOS";
+const APP_VERSION = "2026-12-CUENTA-CORRIENTE";
 const DEBUG = String(process.env.DEBUG || "0") === "1";
 
 const CUIT_DISTRIBUIDORA = Number(process.env.CUIT_DISTRIBUIDORA);
@@ -3613,8 +3614,20 @@ function detectarNombreChino(nombre) {
   return n.split(/\s+/).some(w => APELLIDOS_CHINOS.has(w));
 }
 
+// 01/12/2026: artículos de Queruclor (data/catalogo-queruclor.json: los de las facturas de compra, con el precio de venta
+// publicado en el catálogo de la app). Se facturan por CAJA completa: precio = precio unitario × unidades por caja.
+let CATALOGO_QUERUCLOR = [];
+try {
+  CATALOGO_QUERUCLOR = (require("./data/catalogo-queruclor.json").items || []).map(p => ({ desc: p.desc, precio: round2(Number(p.precio) * Number(p.uc)), pack: 1, ean: p.ean }));
+} catch (e) { console.warn("⚠️ [Items] Sin data/catalogo-queruclor.json:", e?.message); }
+
 // Ítems de las facturas de extracto: precios de lista reales y cantidades mayoristas (ver lib/items-extracto.js)
-function buildItemsParaMonto(montoTotal) {
+// catalogo: "habitual" (Make/Romyl/…, cuenta única) o "queruclor" (cuenta corriente).
+function buildItemsParaMonto(montoTotal, catalogo) {
+  if (catalogo === "queruclor") {
+    if (!CATALOGO_QUERUCLOR.length) throw new Error("No está cargado el catálogo de Queruclor (data/catalogo-queruclor.json)");
+    return armarItemsMayoristas(montoTotal, { principal: CATALOGO_QUERUCLOR, otros: [] });
+  }
   return armarItemsMayoristas(montoTotal, {
     otros: [...CATALOGO_ROMYL, ...CATALOGO_SAMANTHA, ...CATALOGO_TODOESPONJA],
     makeFallback: CATALOGO_MAKE
@@ -3699,8 +3712,21 @@ async function procesarExtractoArchivo(jobId, { filePath, mimeType, origName }) 
 
   let movimientos = [];
   let impuestosLeidos = null;   // retenciones, percepciones, impuestos y pagos a ARBA/AFIP (lib/impuestos-bancarios.js)
+  let cuentaInfo = null;        // 01/12/2026: { tipo, numero, nombre, corta, catalogo } — la app lo devuelve al facturar
+  let esCtaCte = false;
+  try { esCtaCte = CtaCte.esCuentaCorriente(fs.readFileSync(filePath)); } catch {}
   try {
-    if (isXlsx) {
+    if (esCtaCte) {
+      /* 01/12/2026: cuenta corriente Santander. Es texto tabulado con extensión .xls: si entrara por el lector de Excel
+         se leería mal (importes ÷1000, referencias sin ceros). Lector propio con control de saldo encadenado. */
+      const lect = CtaCte.leer(fs.readFileSync(filePath));
+      if (!lect.control.encadena) throw new Error(`El extracto de la cuenta corriente no cierra: los saldos no encadenan en ${lect.control.roturas} fila(s). Volvé a descargarlo del banco.`);
+      if (!lect.movimientos.length) throw new Error("El extracto de la cuenta corriente no trae movimientos.");
+      cuentaInfo = lect.cuenta;
+      impuestosLeidos = lect.impuestos;
+      movimientos = lect.transferencias.map(t => ({ fecha: t.fecha, nombre: t.nombre, monto: t.monto, descripcion: t.descripcion, cuit: t.cuit, referencia: t.referencia }));
+      console.log(`✅ [Extracto CC ${lect.cuenta.numero}] ${lect.movimientos.length} movimientos (saldo encadena) · transferencias ${lect.transferencias.length} (propias ${lect.transferencias.filter(t => t.propia).length}) · impuestos/gastos ${lect.impuestos.movimientos.length} (a revisar ${lect.impuestos.aRevisar.length})`);
+    } else if (isXlsx) {
       const wb   = XLSX.readFile(filePath);
       const sh   = wb.Sheets[wb.SheetNames[0]];
       const rows = XLSX.utils.sheet_to_json(sh, { header: 1, defval: "" });
@@ -3826,8 +3852,9 @@ async function procesarExtractoArchivo(jobId, { filePath, mimeType, origName }) 
       // varias veces en el mes y cada transferencia es una factura distinta.
       // Facturas viejas sin referencia guardada: CUIT + monto + mes.
       if (m.cuit && m.cuit.length === 11) {
+        /* 01/12/2026: con dos cuentas, la referencia sola podría repetirse entre bancos: se exige también el mismo CUIT. */
         yaFacturado =
-          (!!m.referencia && facturasDelPeriodo.some(f => String(f.referencia_bancaria || "") === m.referencia)) ||
+          (!!m.referencia && facturasDelPeriodo.some(f => String(f.referencia_bancaria || "") === m.referencia && (!f.cuit_cliente || f.cuit_cliente === m.cuit))) ||
           facturasDelPeriodo.some(f =>
             f.cuit_cliente === m.cuit &&
             (!m.referencia || !f.referencia_bancaria) &&
@@ -3873,10 +3900,13 @@ async function procesarExtractoArchivo(jobId, { filePath, mimeType, origName }) 
     console.warn("⚠️ [Extracto] No se pudo verificar contra las facturas de la Caja:", otroCanalInfo.error);
   }
   job.otroCanal     = otroCanalInfo;
+  /* 01/12/2026: transferencias desde otra cuenta del mismo titular (cuenta única ↔ cuenta corriente): no son ventas.
+     Se marcan como excluidas (la app las muestra «Cuenta propia») y el trabajo de facturación también las saltea. */
+  todasConEstado.forEach(m => { if (m.cuit === CUIT_DISTRIBUIDORA) m.excluido = { motivo: "propia", texto: "Cuenta propia", nombre: "transferencia entre tus cuentas" }; });
   /* 24/11/2026: lista de «nunca facturar» (empleados, familia, personal): se marcan y no se ofrecen. */
   try {
     const lista = await Nunca.leer(supabase);
-    todasConEstado.forEach(m => { const x = Nunca.marca(lista, m.cuit); if (x) m.excluido = x; });
+    todasConEstado.forEach(m => { const x = Nunca.marca(lista, m.cuit); if (x && !m.excluido) m.excluido = x; });
     job.nuncaFacturar = { ok: true, marcadas: todasConEstado.filter(m => m.excluido).length, enLista: Object.keys(lista.cuits).length };
   } catch (eN) {
     job.nuncaFacturar = { ok: false, error: eN?.message || String(eN) };
@@ -3891,6 +3921,7 @@ async function procesarExtractoArchivo(jobId, { filePath, mimeType, origName }) 
   job.transferencias = chinos;
   job.todas         = todasConEstado;
   job.impuestos     = impuestosLeidos;   // null si el extracto no era el Excel del banco (PDF/imagen)
+  job.cuenta        = cuentaInfo || { tipo: "unica", numero: String((impuestosLeidos && impuestosLeidos.cuenta) || ""), nombre: (impuestosLeidos && impuestosLeidos.cuenta) || "Cuenta única", corta: "Cta. única", catalogo: "habitual" };
   job.ornella       = ornellaInfo;
   job.estado        = "terminado";
 }
@@ -3932,7 +3963,7 @@ app.get("/estado-procesar/:jobId", (req, res) => {
   if (job.estado === "terminado") {
     return res.json({ ok: true, jobId: job.jobId, estado: "terminado",
       total: job.total, detectados: job.detectados,
-      transferencias: job.transferencias, todas: job.todas, impuestos: job.impuestos || null, ornella: job.ornella || null, otroCanal: job.otroCanal || null, nuncaFacturar: job.nuncaFacturar || null });
+      transferencias: job.transferencias, todas: job.todas, impuestos: job.impuestos || null, ornella: job.ornella || null, otroCanal: job.otroCanal || null, nuncaFacturar: job.nuncaFacturar || null, cuenta: job.cuenta || null });
   }
   if (job.estado === "error") {
     return res.json({ ok: false, jobId: job.jobId, estado: "error", message: job.errorMsg });
@@ -3942,7 +3973,9 @@ app.get("/estado-procesar/:jobId", (req, res) => {
 
 // ── generarReporteExtracto ────────────────────────────────────────
 // Genera y envía el Excel de conciliación del extracto mensual.
-async function generarReporteExtracto({ resultados, todasTransferencias, emailReporte, fecha, totalFacturado, impuestos, fechaCorrida }) {
+async function generarReporteExtracto({ resultados, todasTransferencias, emailReporte, fecha, totalFacturado, impuestos, fechaCorrida, cuenta }) {
+  /* 01/12/2026: rótulo de la cuenta del extracto («Cta. cte. 533-027576/1» o «Cta. única»). */
+  const rotuloCuenta = cuenta && (cuenta.tipo === "corriente" || cuenta.tipo === "ahorro") ? `${cuenta.tipo === "ahorro" ? "Caja de ahorro" : "Cta. cte."} ${cuenta.numero || ""}`.trim() : "Cta. única";
   try {
     const wb = new ExcelJS.Workbook();
     wb.creator = "Mercado Limpio";
@@ -4212,7 +4245,7 @@ async function generarReporteExtracto({ resultados, todasTransferencias, emailRe
     const emitidas = resultados.filter(r => r.ok && !r.skipped);
     const totalEmitidas = emitidas.reduce((s, r) => s + Number(r.total || 0), 0);
 
-    applyTitle(wsE, 6, `EXTRACTO BANCARIO  ·  ${mesNombreCap}`);
+    applyTitle(wsE, 6, `EXTRACTO BANCARIO  ·  ${mesNombreCap}  ·  ${rotuloCuenta}`);
     applyKPIBand(wsE, 6, [
       { label: "EMITIDAS ESTA CORRIDA", value: String(emitidas.length) },
       { label: "TOTAL FACTURADO",       value: `$${formatMoneyAR(totalEmitidas)}` },
@@ -4268,7 +4301,7 @@ async function generarReporteExtracto({ resultados, todasTransferencias, emailRe
     let ingresos = null;
     try {
       ingresos = await Ingresos.armar({ supabase, Ornella, OtroCanal, Nunca }, todasTransferencias, resultados);
-      Ingresos.agregarHoja(wb, { ...ingresos, periodo: mesNombreCap, fechaCorrida: fechaCorrida || todayISO() });
+      Ingresos.agregarHoja(wb, { ...ingresos, periodo: `${mesNombreCap} · ${rotuloCuenta}`, fechaCorrida: fechaCorrida || todayISO() });
     } catch (eIng) {
       console.error("⚠️ [Reporte] No se pudo armar la hoja de ingresos no facturados (el reporte sale igual):", eIng?.message);
       ingresos = null;
@@ -4359,7 +4392,7 @@ async function generarReporteExtracto({ resultados, todasTransferencias, emailRe
           <td style="padding:10px 12px;background:#F0F4F8;border-bottom:1px solid #D8E3EE;">
             <span style="font-size:15px;">🟢</span>
             <strong style="color:#1E3A5F;margin-left:8px;">Extracto Bancario</strong>
-            <span style="color:#6B8CAD;font-size:12px;margin-left:4px;">— ${corrida} emitidas en esta corrida</span>
+            <span style="color:#6B8CAD;font-size:12px;margin-left:4px;">— ${corrida} emitidas en esta corrida · ${rotuloCuenta}</span>
           </td>
         </tr>${ingresos ? `
         <tr>
@@ -4373,7 +4406,7 @@ async function generarReporteExtracto({ resultados, todasTransferencias, emailRe
           <td style="padding:10px 12px;background:#F0F4F8;border-radius:0 0 8px 8px;">
             <span style="font-size:15px;">🏦</span>
             <strong style="color:#1E3A5F;margin-left:8px;">Retenciones e Impuestos Banco</strong>
-            <span style="color:#6B8CAD;font-size:12px;margin-left:4px;">— ${impRes.nuevos} nuevos · retenido $${formatMoneyAR(impRes.retenidoNuevo)} · pagos ARBA/AFIP $${formatMoneyAR(impRes.pagosNuevos)}</span>
+            <span style="color:#6B8CAD;font-size:12px;margin-left:4px;">— ${impRes.nuevos} nuevos · deducible $${formatMoneyAR(impRes.retenidoNuevo)}${impRes.gastosNuevos ? ` · gastos bancarios $${formatMoneyAR(impRes.gastosNuevos)}` : ""} · pagos ARBA/AFIP/préstamos $${formatMoneyAR(impRes.pagosNuevos)}</span>
           </td>
         </tr>
       </table>
@@ -4433,8 +4466,12 @@ async function cargarJobExtracto(jobId) {
   } catch { return null; }
 }
 
-async function procesarExtractoEnBackground(jobId, { transferencias, todasTransferencias, condicionVenta, emailReporte, fecha, cbteFch, pv, impuestos }) {
+async function procesarExtractoEnBackground(jobId, { transferencias, todasTransferencias, condicionVenta, emailReporte, fecha, cbteFch, pv, impuestos, cuenta }) {
   const job = jobsExtracto.get(jobId);
+  cuenta = cuenta || { tipo: "unica", catalogo: "habitual" };
+  job.cuenta = cuenta;
+  const esCC = cuenta.tipo === "corriente" || cuenta.tipo === "ahorro";
+  console.log(`ℹ️ [Extracto] Cuenta ${cuenta.tipo}${cuenta.numero ? " " + cuenta.numero : ""} · artículos: ${cuenta.catalogo}`);
 
   // ── Ventana de fechas de AFIP (WSFEv1, Concepto 1 = productos) ────────────
   // AFIP acepta CbteFch hasta 5 días CORRIDOS hacia atrás respecto de la fecha
@@ -4532,6 +4569,13 @@ async function procesarExtractoEnBackground(jobId, { transferencias, todasTransf
       continue;
     }
 
+    /* 01/12/2026: transferencia desde otra cuenta del mismo titular: no es venta, nunca se factura. */
+    if (cuitCliente === CUIT_DISTRIBUIDORA) {
+      console.warn(`⚠️ [Extracto] NO EMITIDO (cuenta propia): ${nombre} | $${monto}`);
+      job.resultados.push({ ok: true, skipped: true, propia: true, nombre, cuit: cuitCliente, monto, total: monto, pdfUrl: "", comprobante: "Cuenta propia", motivo: "Transferencia entre cuentas propias (mismo CUIT): no es una venta" });
+      job.progreso++;
+      continue;
+    }
     const dNunca = Nunca.decidir(t, listaNunca);
     if (!dNunca.emitir) {
       console.warn(`⚠️ [Extracto] NO EMITIDO (nunca facturar): ${nombre} | $${monto}`);
@@ -4633,7 +4677,7 @@ async function procesarExtractoEnBackground(jobId, { transferencias, todasTransf
     }
 
     try {
-      const items    = buildItemsParaMonto(monto);
+      const items    = buildItemsParaMonto(monto, cuenta.catalogo);
       const impTotal = round2(items.reduce((a, x) => a + Number(x.subtotalConIva || 0), 0));
       const impNeto  = round2(impTotal / 1.21);
       const impIVA   = round2(impTotal - impNeto);
@@ -4748,7 +4792,7 @@ async function procesarExtractoEnBackground(jobId, { transferencias, todasTransf
         comprobante, cbteTipo: tipoFactura,
         cuitCliente, nombreCliente: rec.nombre, domicilio: rec.domicilioAfip || "",
         nro, pv, cae: afipResult.CAE, impTotal,
-        pdfPublicUrl, condicionVenta: `${condicionVenta} · EXTRACTO`,
+        pdfPublicUrl, condicionVenta: `${condicionVenta} · EXTRACTO${esCC ? " CC" : ""}`,   // «EXTRACTO CC» = cuenta corriente (01/12/2026)
         fecha: fechaFact, items, emailAEnviar: DEFAULT_EMAIL,
         referenciaBancaria: String(t.referencia || ""),
         fechaTransferenciaBanco: fechaTransf
@@ -4812,7 +4856,8 @@ async function procesarExtractoEnBackground(jobId, { transferencias, todasTransf
     fecha: periodoConciliado,
     totalFacturado: job.totalFacturado,
     impuestos,
-    fechaCorrida: todayISO()
+    fechaCorrida: todayISO(),
+    cuenta
   }).catch(e => console.error("⚠️ [Reporte] Error inesperado:", e?.message));
 }
 
@@ -4828,6 +4873,14 @@ app.post("/facturar-extracto", async (req, res) => {
     const condicionVenta = String(req.body.condicionVenta || "Transferencia Bancaria");
     const emailReporte   = String(req.body.emailReporte || "santamariapablodaniel@gmail.com");
     const impuestos = req.body.impuestos && typeof req.body.impuestos === "object" ? req.body.impuestos : null;
+    /* 01/12/2026: de qué cuenta es el extracto (lo devuelve la app tal como lo dio el análisis). Decide el catálogo de los
+       artículos: cuenta corriente → Queruclor; lo demás → habitual. Solo se aceptan valores conocidos. */
+    const cuenta = (() => {
+      const c = req.body.cuenta && typeof req.body.cuenta === "object" ? req.body.cuenta : {};
+      const tipo = ["corriente", "ahorro", "unica"].includes(c.tipo) ? c.tipo : "unica";
+      return { tipo, numero: String(c.numero || "").replace(/[^\d\-\/.]/g, "").slice(0, 20), nombre: String(c.nombre || "").slice(0, 60), corta: String(c.corta || "").slice(0, 20),
+        catalogo: c.catalogo === "queruclor" ? "queruclor" : "habitual" };
+    })();
     const fecha   = todayISO();
     const cbteFch = yyyymmdd(fecha);
     const pv      = await getPtoVentaSeguro();
@@ -4844,7 +4897,7 @@ app.post("/facturar-extracto", async (req, res) => {
     // Responder inmediatamente — el servidor sigue procesando aunque el celu se apague
     res.json({ ok: true, jobId, estado: "procesando", total: transferencias.length });
 
-    procesarExtractoEnBackground(jobId, { transferencias, todasTransferencias, condicionVenta, emailReporte, fecha, cbteFch, pv, impuestos })
+    procesarExtractoEnBackground(jobId, { transferencias, todasTransferencias, condicionVenta, emailReporte, fecha, cbteFch, pv, impuestos, cuenta })
       .catch(e => {
         const job = jobsExtracto.get(jobId);
         if (job) { job.estado = "error"; job.errorMsg = e?.message; }

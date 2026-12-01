@@ -1,0 +1,254 @@
+{
+ "origen": "Queruclor catalogo-vigente.json (publicado 2026-11-01T23:39:44.570Z, margen 0.235) · productos de las facturas A 00005-00051905 y 00051906 del 12/11/2026",
+ "generado": "2026-12-01T11:20:32.647Z",
+ "items": [
+  {
+   "ean": "7791905024248",
+   "desc": "AGUA LAVANDINA ADITIVADA EN GEL ORIGINAL X 700 ML ODEX CAJA X 18",
+   "marca": "ODEX",
+   "uc": 18,
+   "costoNeto": 1217.5,
+   "precio": 1819
+  },
+  {
+   "ean": "7791905003663",
+   "desc": "AGUA LAVANDINA ADITIVADA ROPA BLANCA X 1 L QUERUBIN CAJA X 15",
+   "marca": "QUERUBIN",
+   "uc": 15,
+   "costoNeto": 909.97,
+   "precio": 1359
+  },
+  {
+   "ean": "7791905023203",
+   "desc": "AGUA LAVANDINA COMUN X 1 L ODEX CAJA X 15",
+   "marca": "ODEX",
+   "uc": 15,
+   "costoNeto": 481.32,
+   "precio": 719
+  },
+  {
+   "ean": "7791905023210",
+   "desc": "AGUA LAVANDINA COMUN X 2 L ODEX CAJA X 8",
+   "marca": "ODEX",
+   "uc": 8,
+   "costoNeto": 963.98,
+   "precio": 1413
+  },
+  {
+   "ean": "7791905000020",
+   "desc": "AGUA LAVANDINA CONCENTRADA 55 grs X 1 L QUERUBIN RINDE EL DOBLE CAJA X 15",
+   "marca": "QUERUBIN",
+   "uc": 15,
+   "costoNeto": 688.54,
+   "precio": 1029
+  },
+  {
+   "ean": "7791905000037",
+   "desc": "AGUA LAVANDINA CONCENTRADA 55 grs X 2 L QUERUBIN RINDE EL DOBLE CAJA X 8",
+   "marca": "QUERUBIN",
+   "uc": 8,
+   "costoNeto": 1308.14,
+   "precio": 1954
+  },
+  {
+   "ean": "7791905004554",
+   "desc": "DESODORANTE DE AMBIENTES EN AEROSOL LAVANDA X 360 ML HARPER'S CAJA X 12",
+   "marca": "HARPER'S",
+   "uc": 12,
+   "costoNeto": 1369.21,
+   "precio": 2917
+  },
+  {
+   "ean": "7791905024989",
+   "desc": "DETERGENTE LIMON X 500 ML VENCEDOR CAJA X 12",
+   "marca": "VENCEDOR",
+   "uc": 12,
+   "costoNeto": 894.98,
+   "precio": 1337
+  },
+  {
+   "ean": "7791905024811",
+   "desc": "DETERGENTE ULTRA LIMON X 250 ML ODEX CAJA X 12",
+   "marca": "ODEX",
+   "uc": 12,
+   "costoNeto": 688.63,
+   "precio": 1029
+  },
+  {
+   "ean": "7791905024828",
+   "desc": "DETERGENTE ULTRA LIMON X 500 ML ODEX CAJA X 12",
+   "marca": "ODEX",
+   "uc": 12,
+   "costoNeto": 1308.43,
+   "precio": 1955
+  },
+  {
+   "ean": "7791905002383",
+   "desc": "ESPIRAL MATA MOSQUITOS X 12 U MOSQUITRAP CAJA X 48",
+   "marca": "MOSQUI TRAP",
+   "uc": 48,
+   "costoNeto": 1154.94,
+   "precio": 1725
+  },
+  {
+   "ean": "7791905002390",
+   "desc": "INSECTICIDA MATA CUCARACHAS X 380 ML CUCATRAP CAJA X 12",
+   "marca": "CUCA TRAP",
+   "uc": 12,
+   "costoNeto": 2203.79,
+   "precio": 3294
+  },
+  {
+   "ean": "7791905004387",
+   "desc": "LIMPIA ANTIGRASA DOY PACK X 450 ML ODEX CAJA X 24",
+   "marca": "ODEX",
+   "uc": 24,
+   "costoNeto": 833.87,
+   "precio": 1528
+  },
+  {
+   "ean": "7791905004400",
+   "desc": "LIMPIA BAÑO DOY PACK X 450 ML ODEX CAJA X 24",
+   "marca": "ODEX",
+   "uc": 24,
+   "costoNeto": 833.87,
+   "precio": 1528
+  },
+  {
+   "ean": "7791905004363",
+   "desc": "LIMPIA VIDRIOS DOY PACK X 450 ML ODEX CAJA X 24",
+   "marca": "ODEX",
+   "uc": 24,
+   "costoNeto": 833.87,
+   "precio": 1528
+  },
+  {
+   "ean": "7791905023852",
+   "desc": "LIQUIDO LIMPIADOR AMANECER MARINO X 1800 ML ODEX CAJA X 6",
+   "marca": "ODEX",
+   "uc": 6,
+   "costoNeto": 1032.94,
+   "precio": 1475
+  },
+  {
+   "ean": "7791905023876",
+   "desc": "LIQUIDO LIMPIADOR BEBE X 900 ML ODEX CAJA X 12",
+   "marca": "ODEX",
+   "uc": 12,
+   "costoNeto": 619.79,
+   "precio": 926
+  },
+  {
+   "ean": "7791905023890",
+   "desc": "LIQUIDO LIMPIADOR BOSQUE X 900 ML ODEX CAJA X 12",
+   "marca": "ODEX",
+   "uc": 12,
+   "costoNeto": 619.79,
+   "precio": 926
+  },
+  {
+   "ean": "7791905023951",
+   "desc": "LIQUIDO LIMPIADOR LAVANDA X 900 ML ODEX CAJA X 12",
+   "marca": "ODEX",
+   "uc": 12,
+   "costoNeto": 619.79,
+   "precio": 926
+  },
+  {
+   "ean": "7791905003328",
+   "desc": "LIQUIDO PARA LAVAR ROPA X 1.5 L BOT QUERUBIN CAJA X 6",
+   "marca": "QUERUBIN",
+   "uc": 6,
+   "costoNeto": 2410.22,
+   "precio": 3600
+  },
+  {
+   "ean": "7791905003878",
+   "desc": "LIQUIDO PARA LAVAR ROPA X 3 L D PACK NETIC CAJA X 4",
+   "marca": "NETIC",
+   "uc": 4,
+   "costoNeto": 2960.89,
+   "precio": 4423
+  },
+  {
+   "ean": "7791905003366",
+   "desc": "LIQUIDO PARA LAVAR ROPA X 3 L D PACK QUERUBIN CAJA X 4",
+   "marca": "QUERUBIN",
+   "uc": 4,
+   "costoNeto": 4820.19,
+   "precio": 6991
+  },
+  {
+   "ean": "7791905003861",
+   "desc": "LIQUIDO PARA LAVAR ROPA X 800 ML D PACK NETIC CAJA X 12",
+   "marca": "NETIC",
+   "uc": 12,
+   "costoNeto": 948.46,
+   "precio": 1417
+  },
+  {
+   "ean": "7791905001393",
+   "desc": "LIQUIDO PARA LAVAR ROPA X 800 ML D PACK QUERUBIN CAJA X 12",
+   "marca": "QUERUBIN",
+   "uc": 12,
+   "costoNeto": 1509.09,
+   "precio": 2254
+  },
+  {
+   "ean": "7791905004486",
+   "desc": "POLVO LIMPIADOR ODEX ORIGINAL X 400 G CAJA X 12",
+   "marca": "ODEX",
+   "uc": 12,
+   "costoNeto": 1518.18,
+   "precio": 2268
+  },
+  {
+   "ean": "7791905003373",
+   "desc": "SUAVIZANTE PARA ROPA FLORES SILVESTRES X 3 L D PACK QUERUBIN PREMIUM CAJA X 4",
+   "marca": "QUERUBIN",
+   "uc": 4,
+   "costoNeto": 5190.12,
+   "precio": 7753
+  },
+  {
+   "ean": "7791905000921",
+   "desc": "SUAVIZANTE PARA ROPA FLORES SILVESTRES X 900 ML QUERUBIN PREMIUM CAJA X 12",
+   "marca": "QUERUBIN",
+   "uc": 12,
+   "costoNeto": 1651.37,
+   "precio": 2467
+  },
+  {
+   "ean": "7791905002345",
+   "desc": "TABLETA MATA MOSQUITOS X 12 U MOSQUITRAP CAJA X 20",
+   "marca": "MOSQUI TRAP",
+   "uc": 20,
+   "costoNeto": 1306.75,
+   "precio": 1952
+  },
+  {
+   "ean": "7791905004424",
+   "desc": "TALCO PEDICO AKTIOL X 100 G CAJA X 12",
+   "marca": "AKTIOL",
+   "uc": 12,
+   "costoNeto": 1239.44,
+   "precio": 1852
+  },
+  {
+   "ean": "7791905023791",
+   "desc": "LIQUIDO LIMPIADOR AMONIACO X 900 ML ODEX CAJA X 12",
+   "marca": "ODEX",
+   "uc": 12,
+   "costoNeto": 895.31,
+   "precio": 1416.11
+  },
+  {
+   "ean": "7791905023906",
+   "desc": "LIQUIDO LIMPIADOR BOSQUE X 1800 ML ODEX CAJA X 6",
+   "marca": "ODEX",
+   "uc": 6,
+   "costoNeto": 1032.94,
+   "precio": 1633.8
+  }
+ ]
+}

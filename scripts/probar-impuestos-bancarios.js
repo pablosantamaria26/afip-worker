@@ -57,8 +57,8 @@ function reporteReal(sb, envios, fallarEnvio) {
   t("octubre queda fuera (arranque 01/11/2026): 0 informados, y se cuentan como anteriores", oct.movimientos.length === 0 && oct.anteriores > 30, oct.anteriores);
   const ago = Imp.leerImpuestosExtracto(filas("movimientos (34).xlsx"));
   t("agosto: los pagos ARBA/AFIP se reconocen (y quedan fuera por la fecha de arranque)", ago.movimientos.length === 0 && ago.anteriores >= 4, ago.anteriores);
-  const raro = Imp.leerImpuestosExtracto([[], [null, "Fecha", "Sucursal origen", "Descripción", "Referencia", "Caja de Ahorro"], [null, "20/11/2026", "x", "Impuesto de sellos provincia", "000016300", "-1500.00"], [null, "20/11/2026", "x", "Transferencia recibida De juan iva / var / 20123456789", "1", "5000"]]);
-  t("un concepto con forma de impuesto que no está en el catálogo va «a revisar»; una transferencia de alguien llamado «iva» no", raro.aRevisar.length === 1 && /sellos/.test(raro.aRevisar[0].descripcion), raro.aRevisar);
+  const raro = Imp.leerImpuestosExtracto([[], [null, "Fecha", "Sucursal origen", "Descripción", "Referencia", "Caja de Ahorro"], [null, "20/11/2026", "x", "Impuesto municipal tasa seguridad e higiene", "000016300", "-1500.00"], [null, "20/11/2026", "x", "Transferencia recibida De juan iva / var / 20123456789", "1", "5000"]]);
+  t("un concepto con forma de impuesto que no está en el catálogo va «a revisar»; una transferencia de alguien llamado «iva» no", raro.aRevisar.length === 1 && /seguridad e higiene/.test(raro.aRevisar[0].descripcion), raro.aRevisar);
 
   console.log("\n2 · Lo que la app devuelve se valida");
   const basura = Imp.normalizarMovimientos([{ regimen: "INVENTADO", fecha: "2026-11-02", importe: 5 }, { regimen: "ARBA_REC", fecha: "2026-10-30", importe: 5 }, { regimen: "ARBA_REC", fecha: "ayer", importe: 5 }, { ...nov.movimientos[0], clave: "trucha" }, nov.movimientos[0]]);
@@ -102,8 +102,11 @@ function reporteReal(sb, envios, fallarEnvio) {
   t("… y explica las dos transferencias sin factura (una sin facturar, otra personal) y el email lo resume", enSituacion("Sin facturar") === 1 && enSituacion("No es venta") === 1 && m2.html.includes("2 sin factura de Mercado Limpio (no es venta 1 · sin facturar 1) · $101.500,00"), (m2.html.match(/Ingresos no facturados<\/strong>[\s\S]{0,200}/) || [])[0]);
   const hExt = wb2.getWorksheet("Extracto Bancario"); let fechaExt = null; hExt.eachRow(r => { if (r.getCell(5).value === "FA-A-00005-00000150") fechaExt = r.getCell(1).value; });
   t("«Extracto Bancario» muestra la fecha de LA transferencia facturada (12/11), no la primera del cliente (03/11)", fechaExt === "2026-11-12", fechaExt);
-  const tot = []; hoja.eachRow(r => { if (r.getCell(1).value === "TOTAL") tot.push(r.getCell(7).value); });
-  t("el TOTAL retenido calculado coincide con la suma de los movimientos", tot.length === 1 && Math.abs(tot[0].result - nov.movimientos.filter(m => !/^PAGO_/.test(m.regimen)).reduce((s, m) => s + m.importe, 0)) < 0.01, tot);
+  /* 01/12/2026: la columna del total se busca por su título (la hoja ahora tiene más regímenes y la cuenta). */
+  let colTot = 0; hoja.eachRow(r => r.eachCell((c, n) => { if (c.value === "Total deducible") colTot = n; }));
+  const tot = []; hoja.eachRow(r => { if (r.getCell(1).value === "TOTAL" && colTot) tot.push(r.getCell(colTot).value); });
+  const TIPO = Object.fromEntries(Imp.REGIMENES.map(r => [r.id, r.tipo]));
+  t("el TOTAL deducible calculado coincide con la suma de los movimientos", tot.length === 1 && Math.abs(tot[0].result - nov.movimientos.filter(m => TIPO[m.regimen] === "retencion").reduce((s, m) => s + m.importe, 0)) < 0.01, tot);
   envios.lista = [];
   await reporteReal(sb, envios)({ ...base, impuestos: nov, fechaCorrida: "2026-11-19" });
   hoja = (await leerAdj(envios.lista[0])).getWorksheet("Retenciones e Impuestos Banco");
