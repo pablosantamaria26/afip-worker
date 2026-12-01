@@ -65,6 +65,9 @@ const APP_VERSION = "2026-12-CUENTA-CORRIENTE";
 const DEBUG = String(process.env.DEBUG || "0") === "1";
 
 const CUIT_DISTRIBUIDORA = Number(process.env.CUIT_DISTRIBUIDORA);
+/* 01/12/2026: el mismo CUIT como TEXTO de 11 dígitos, para compararlo con el CUIT de una transferencia (que es texto).
+   CUIT_DISTRIBUIDORA es número: compararlo con === contra un texto nunca da igual. */
+const CUIT_PROPIO_TXT = String(process.env.CUIT_DISTRIBUIDORA || "").replace(/\D/g, "") || "23332382314";
 const AFIPSDK_ACCESS_TOKEN = process.env.AFIPSDK_ACCESS_TOKEN;
 
 const GMAIL_USER = process.env.GMAIL_USER;
@@ -3902,7 +3905,7 @@ async function procesarExtractoArchivo(jobId, { filePath, mimeType, origName }) 
   job.otroCanal     = otroCanalInfo;
   /* 01/12/2026: transferencias desde otra cuenta del mismo titular (cuenta única ↔ cuenta corriente): no son ventas.
      Se marcan como excluidas (la app las muestra «Cuenta propia») y el trabajo de facturación también las saltea. */
-  todasConEstado.forEach(m => { if (m.cuit === CUIT_DISTRIBUIDORA) m.excluido = { motivo: "propia", texto: "Cuenta propia", nombre: "transferencia entre tus cuentas" }; });
+  todasConEstado.forEach(m => { if (onlyDigits(String(m.cuit || "")) === CUIT_PROPIO_TXT) m.excluido = { motivo: "propia", texto: "Cuenta propia", nombre: "transferencia entre tus cuentas" }; });
   /* 24/11/2026: lista de «nunca facturar» (empleados, familia, personal): se marcan y no se ofrecen. */
   try {
     const lista = await Nunca.leer(supabase);
@@ -4570,7 +4573,7 @@ async function procesarExtractoEnBackground(jobId, { transferencias, todasTransf
     }
 
     /* 01/12/2026: transferencia desde otra cuenta del mismo titular: no es venta, nunca se factura. */
-    if (cuitCliente === CUIT_DISTRIBUIDORA) {
+    if (cuitCliente === CUIT_PROPIO_TXT) {
       console.warn(`⚠️ [Extracto] NO EMITIDO (cuenta propia): ${nombre} | $${monto}`);
       job.resultados.push({ ok: true, skipped: true, propia: true, nombre, cuit: cuitCliente, monto, total: monto, pdfUrl: "", comprobante: "Cuenta propia", motivo: "Transferencia entre cuentas propias (mismo CUIT): no es una venta" });
       job.progreso++;
