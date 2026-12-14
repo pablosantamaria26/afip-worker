@@ -1,0 +1,16 @@
+name = "facturas-ml"
+main = "worker.js"
+compatibility_date = "2026-09-01"
+
+# 14/12/2026: link lindo para las facturas que la Caja manda por WhatsApp.
+# facturas.mercadolimpio.ar/f/<nombre-del-pdf> → página con logo + vista previa para WhatsApp + botón al PDF.
+routes = [
+  { pattern = "facturas.mercadolimpio.ar", custom_domain = true }
+]
+
+[vars]
+SUPABASE_URL = "https://gjeyvbidomxzofcdycya.supabase.co"
+BASE_PDF = "https://gjeyvbidomxzofcdycya.supabase.co/storage/v1/object/public/facturas-pdf/pdf/"
+DOMINIO = "https://facturas.mercadolimpio.ar"
+
+# Secreto (wrangler secret put): SUPABASE_ANON_KEY — la llave pública del proyecto; solo llama a factura_publica().

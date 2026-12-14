@@ -61,7 +61,7 @@ const app = express();
 app.use(express.json({ limit: "50mb" }));
 app.use(cors());
 
-const APP_VERSION = "2026-12-CUENTA-CORRIENTE";
+const APP_VERSION = "2026-12-LINK-FACTURA";
 const DEBUG = String(process.env.DEBUG || "0") === "1";
 
 const CUIT_DISTRIBUIDORA = Number(process.env.CUIT_DISTRIBUIDORA);
@@ -131,6 +131,12 @@ function errlog(...args) { console.error(...args); }
 // --- HELPERS ---
 const pad = (n, len) => String(n).padStart(len, "0");
 const onlyDigits = (s) => String(s ?? "").replace(/\D/g, "");
+// 14/12/2026: link público del comprobante para WhatsApp (facturas.mercadolimpio.ar/f/<nombre-del-pdf>): vista previa con logo,
+// cliente y total, y botón al PDF. El PDF sigue en Supabase Storage. Si la URL no es la del storage conocido, va tal cual.
+const linkPublicoFactura = (pdfUrl) => {
+  const m = String(pdfUrl || "").match(/\/facturas-pdf\/pdf\/([A-Za-z0-9_-]+)\.pdf(?:$|\?)/);
+  return m ? `https://facturas.mercadolimpio.ar/f/${m[1]}` : String(pdfUrl || "");
+};
 function safeText(s) { return String(s ?? "").replace(/[<>]/g, ""); }
 const round2 = (n) => Math.round((Number(n || 0) + Number.EPSILON) * 100) / 100;
 
@@ -1735,7 +1741,7 @@ async function facturarCore(body, extra = {}) {
     let waText = `Factura de Mercado Limpio\nCliente: ${rec.nombre}\nCUIT: ${cuitCliente}\n\n`;
     resultados.forEach((r, idx) => {
       waText += `Parte ${idx + 1}: Comp. Nro ${pad(r.nroFactura, 8)} | Total: $ ${formatMoneyAR(r.total)} | CAE: ${r.cae}\n`;
-      if (r.pdfUrl) waText += `PDF: ${r.pdfUrl}\n`;
+      if (r.pdfUrl) waText += `${linkPublicoFactura(r.pdfUrl)}\n`;
       waText += "\n";
     });
 

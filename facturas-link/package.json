@@ -1,0 +1,10 @@
+{
+  "name": "facturas-ml",
+  "private": true,
+  "type": "module",
+  "description": "facturas.mercadolimpio.ar — link presentable para las facturas que la Caja manda por WhatsApp",
+  "scripts": {
+    "test": "node prueba.js",
+    "deploy": "wrangler deploy"
+  }
+}

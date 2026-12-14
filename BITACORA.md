@@ -1005,3 +1005,17 @@ Total **$1.064.000**. No se tocaron: anularlas (NC) es una decisión de Pablo co
   - Prueba de punta a punta con el archivo real contra el servidor publicado, app en modo prueba con la facturación simulada: 13/13. Cuenta corriente reconocida, 2 propias, Débora «posible», «Facturar todo (30)», revisión $3.160.770, pedido con `cuenta` queruclor y 55 impuestos, sin desbordes en 7 tamaños, sin errores.
   - App real: v55, «al día», producción, sin modal al arrancar, sin errores.
   - Sin facturas con fecha de diciembre (todo saldrá 30/11).
+
+---
+
+## 23. Link propio de la factura para WhatsApp — `facturas.mercadolimpio.ar` (14/12/2026, SIN PUBLICAR)
+
+**Problema:** cuando Laura comparte una factura por WhatsApp desde la Caja, el link es el del PDF en Supabase Storage y la vista previa muestra «gjeyvbidomxzofcdycya.supabase.co» sin logo ni datos. WhatsApp arma la vista previa con el dominio y las etiquetas Open Graph del link; un PDF no tiene etiquetas y el dominio no se puede cambiar sin servir el link desde uno propio.
+
+**Solución (carpeta `facturas-link/`, ver su `LEEME.md`):** Worker de Cloudflare en `facturas.mercadolimpio.ar` (la zona ya estaba en la cuenta de Cloudflare de Pablo, es el dominio que usa Resend). `/f/<nombre-del-pdf>` devuelve una página con logo, «Factura A 00005-00000143», chip «Autorizada por ARCA», cliente, fecha, CAE, total y un botón «Abrir la factura (PDF)» que va al PDF de siempre en Supabase. Las etiquetas OG dan la vista previa: imagen 1200×630 con el logo, título «Factura A … · Mercado Limpio», descripción «cliente · fecha · Total $…». Los datos salen de una función nueva `factura_publica(p_pdf)` (`security definer`, devuelve 7 campos, nada más; el sufijo aleatorio del nombre del PDF hace de clave, 932/935 nombres distintos). Si no existe: página «No encontramos esta factura» con el contacto. Caja: parche `caja-link-factura-parche.js` (SW v82) que convierte el `pdfUrl` en el link propio solo dentro del mensaje de WhatsApp.
+
+**Probado:** `node prueba.js` 34/34 (rutas, OG, escape de HTML, redirecciones a PDF, 404, imágenes) + capturas a 390/360/1366 claro y oscuro sin desbordes y botón ≥ 56 px; capturas revisadas a ojo. Parche de Caja aplicado sobre `origin/main` (f9595db) en un worktree y verificado (helper `qrFxLinkPublico`, botón «Ver PDF» intacto).
+
+**Gotchas:** el token OAuth de wrangler no tiene permiso de DNS (el dominio personalizado quizá haya que agregarlo desde el panel). La copia local de CajaMercadoLimpio está atrasada respecto de `origin/main`: publicar siempre desde el worktree o tras `git pull`. Playwright: lanzar con `channel: "chrome"` (no hay Chromium descargado).
+
+**Estado:** nada publicado. Orden de publicación y verificaciones en `facturas-link/LEEME.md`.
