@@ -1021,34 +1021,41 @@ Total **$1.064.000**. No se tocaron: anularlas (NC) es una decisión de Pablo co
 **Estado:** nada publicado. Orden de publicación y verificaciones en `facturas-link/LEEME.md`.
 
 
-## 24. «Pagá por transferencia» en la página de la factura — 16/12/2026 (construido y probado, SIN PUBLICAR)
+## 25. Link corto, «Pagá por transferencia», recibos/NC con link y mail desde facturas@ — 16/12/2026 (construido y probado, SIN PUBLICAR)
 
-**Pedido de Pablo (16/12):** con el dominio propio andando, ponerle a la página de la factura los datos de pago
-(alias y CBU con botón copiar) y un QR. Datos: Santander, cuenta corriente en pesos, alias `mercadolimpio.cs`,
-CBU 0720533020000002757618, CUIT 23-33238231-4, titular PABLO DANIEL SANTAMARIA.
+**Pedido de Pablo (16/12):** (1) datos de pago en la página de la factura con botón copiar y QR; (2) recibos y
+notas de crédito con el mismo link lindo; (3) mandar la factura por mail desde `facturas@mercadolimpio.ar`
+con Resend; (4) links cortos por número de factura. «Al terminar publicamos todo junto».
 
-**Hecho (`facturas-link/`):**
-- `worker.js`: `datosPago(env)` (vars `PAGO_ALIAS/CBU/CUIT/TITULAR/BANCO/CUENTA`; sin CBU de 22 dígitos no hay
-  sección), `seccionPago()` con filas Alias / CBU (agrupado de a 4) / CUIT (con guiones) / Titular / Banco,
-  botones **Copiar** (copian el valor crudo, sin espacios) y «Copiar todos los datos» (incluye el importe),
-  `qrSvg()` con el núcleo de `qrcode` (QR del link de la factura + `#pagar`, para que quien la ve en la PC
-  la abra en el celular; oculto en ≤ 430 px). Script de copiado inline con `execCommand` de respaldo. Las
-  notas de crédito no muestran la sección. `#pagar:target` resalta el cuadro.
-- `wrangler.toml`: vars `PAGO_*` (cambiar ahí y volver a publicar).
-- `prueba.js`: 60/60 (antes 34): sección presente con los 5 datos, 4 `data-copiar` crudos, QR presente y
-  determinista, sin CBU no hay sección ni script, NC sin sección, comillas escapadas; capturas en 6 anchos ×
-  2 temas sin desborde, pago debajo del botón, filas sin solaparse, Copiar ≥ 40 px, y clic real en «Copiar»
-  del CBU → «Copiado» (portapapeles verificado donde el contexto lo permite). QR renderizado en Chrome y
-  decodificado con OpenCV → devuelve exactamente la URL con `#pagar`.
-- `wrangler deploy --dry-run` empaqueta bien (239 KB con la librería; sin `nodejs_compat`).
-- Corregido antes de dar por bueno: el CBU y el titular se partían en lugares feos en 390 px por
-  `word-break:break-all` → agrupado de a 4 y solo `overflow-wrap:anywhere`.
+**facturas-link (Worker `facturas-ml`):**
+- Sección «Pagá por transferencia» debajo del PDF: alias, CBU (de a 4), CUIT, titular, banco, botones
+  **Copiar** y «Copiar todos los datos» (con importe), QR del link `#pagar` (oculto ≤ 430 px). Datos en vars
+  `PAGO_*` del `wrangler.toml`. Las NC de ARCA no la muestran. No es un QR interoperable (requiere aceptador).
+- Link corto `/<pv>-<nro>-<clave>` (RPC nueva `factura_publica_corta`, `facturas-link/factura_publica_corta.sql`).
+  La clave es el primer sufijo aleatorio del PDF: verificado por consulta liviana que las 1011 claves son
+  únicas y `^[a-z0-9]{6,12}$`. `/f/<nombre>` sigue andando con `og:url` al corto.
+- Páginas `/r/<pdf>` (recibo) y `/nc/<pdf>` (NC interna) sobre `qr_documento_publico`.
+- `prueba.js` 83/83; capturas 320–1366 px, claro y oscuro; QR decodificado con OpenCV → URL exacta.
 
-**Qué NO es:** un QR interoperable de Transferencias 3.0 (requiere aceptador de pagos; no sale de un CBU).
+**Queruclor (migración 073 + queruclor-api + Caja v84):** tabla `qr_documentos`, `qr_documento_registrar`
+(solo service_role) y `qr_documento_publico` (anon), bucket público `qr-documentos`; ruta
+`/local/documento/<recibo|nc>/<ref>` GET/PUT en el Worker; parche `caja-documentos-link-parche.js`: compartir
+/ WhatsApp / mail del recibo o la NC publican el PDF una vez y agregan «Verlo en línea: <link>», botón
+«Copiar el link» en el panel, y el link de la factura pasa al corto. Pruebas: 073 12/12, 072 42/42,
+navegador 17/17, estado de cuenta 23/23.
 
-**Publicar:** `wrangler deploy` en `facturas-link/` (el secreto `SUPABASE_ANON_KEY` ya está; las vars
-nuevas viajan con el toml). Verificar: `curl https://facturas.mercadolimpio.ar/f/FAA_00005-00000143_mwuncsj2_657c5ce2`
-contiene `id="pagar"`, `mercadolimpio.cs` y `<svg class="qr"`; una NC no lo trae. No toca Caja ni Supabase.
+**Afip-Worker (este repo):**
+- `mail-pago.js` (nuevo): `linkPublicoFactura` corto (`/f/` si el nombre no tiene la forma; otra URL tal cual) y
+  `bloqueLinkYPagoMail(links, totalTxt, {sinPago})`: botón «Ver la factura en línea» por cada parte y cuadro
+  «Pagá por transferencia» con los mismos datos de la página; para NC solo el botón «Ver la nota».
+- `index.js`: los 4 mails al cliente (factura, regenerar-pdf, reenviar-email, NC al anular) salen de
+  `"Mercado Limpio Distribuidora" <facturas@mercadolimpio.ar>` con `reply_to: ventas@mercadolimpio.ar`
+  (Email Routing → Gmail, probado 14/12); los informes internos siguen igual. Los HTML de factura y
+  reenvío llevan el bloque. El WhatsApp de `/facturar` usa el link corto. `APP_VERSION` →
+  `2026-12-LINKS-CORTOS-MAIL`. Prueba del módulo 6/6; `index.js` parsea.
+- FacturacionML: `linkPublicoFactura` corto en `app.js`, SW `v58`.
+
+**Publicar (orden, todo junto, con OK de Pablo):** ver `Queruclor/docs/parches/2026-12-16-documentos-link/LEEME-PUBLICACION.md`.
 
 ## 23. Corridas de a una y un solo mail al contador con las dos cuentas — 16/12/2026
 
@@ -1074,3 +1081,5 @@ contiene `id="pagar"`, `mercadolimpio.cs` y `<svg class="qr"`; una NC no lo trae
 **Nuevo:** Ley 13.987 PBA, art. 2, con el número de la Res. 386/2026 del Ministerio de Producción (B.O. 22/10/2026): «Orientación al Consumidor Provincia de Buenos Aires · Línea 148» (reemplaza al 0800-222-9042). Obligatoria desde el 21/11/2026, «legible y destacada», en comprobantes a consumidor final. Va en todas las clase B (facturas y NC): extracto, Caja, directas y PDF regenerados (un solo generador). Está al pie del cuadro del QR para no agregar altura: siguen entrando 12 artículos en una hoja (debajo de los totales entraban 9).
 
 **Pruebas:** `probar-pdf.js` + `verificar-pdf.py`: 29 PDF sin observaciones; control nuevo: las dos leyendas en toda B, una vez y en la última hoja, y en ninguna A/M.
+
+**§23 y §24 PUBLICADAS el 16/12/2026:** servidor `main` = `0612d84` (`2026-12-UN-SOLO-MAIL`), app `main` = `42189fa` (sw v57). Verificado en producción: vista previa B con las dos leyendas y A sin ninguna; extracto real de noviembre (30 ya facturadas, 0 ofrecidas); facturación simulada; app real v57 sin errores. Falta ver el primer mail combinado real. Otra sesión tiene sin guardar el link corto (app v58 y `facturas-link/`): no se tocó.
