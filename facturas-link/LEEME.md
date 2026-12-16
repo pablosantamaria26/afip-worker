@@ -39,7 +39,20 @@ QR de ARCA del PDF; wrangler lo empaqueta, sin Node ni `nodejs_compat`).
   tabla `qr_documentos`, migración 073); la página lee `qr_documento_publico(pdf)`. Muestra cliente, fecha,
   forma de pago o motivo, «Aplicado a», importe y botón al PDF. Sin sección de pago.
 
+## Catálogo Queruclor público (16/12/2026)
+`https://facturas.mercadolimpio.ar/catalogo`: el mismo catálogo que Laura manda en PDF, como página siempre al día. Para el
+mensaje de ausencia de WhatsApp, los anuncios y la bio de Instagram. `catalogo.js` lee la RPC `catalogo_publico()` (migración
+076 en Queruclor/supabase-prueba/migraciones): solo artículos vendibles con nombre, marca, caja, precios y foto, y las ofertas
+vigentes; `qr_publicados` sigue cerrada a anon (costos y márgenes no salen). Reglas de nombre, categoría y oferta copiadas
+del Admin (`itemsPublicados` / `nombreLindo` / `categoria`, con las ofertas de familia por `FAMILIAS`). Buscador y chips de
+categoría en el celular, botón fijo «Pedir por WhatsApp» con mensaje precargado, caché de 10 minutos, indexable. Las fotos
+salen livianas (≈20 KB, 600 px) del bucket público `qr-fotos/mini/<ean>.jpg` (subidas el 16/12 desde
+Queruclor/prototipo/fotos-livianas; un artículo nuevo sin mini cae a la foto original del proveedor). Si Supabase falla: 503
+sin caché con el botón de WhatsApp. Prueba: `node prueba-catalogo.js [catalogo_pub.json ofertas.json]` (con los datos reales
+compara contra el PDF del 16/12: 33 artículos, 10 ofertas) + capturas en 9 tamaños.
+
 ## Rutas
+- `/catalogo` catálogo Queruclor público (ver arriba).
 - `/<pv>-<nro>-<clave>` página de la factura (corto). `/f/<nombre>` ídem (largo). `.pdf` o `/pdf` → 302 al PDF.
 - `/r/<pdf>` recibo, `/nc/<pdf>` nota de crédito interna (`.pdf`/`/pdf` → 302 al PDF del bucket).
 - `/og.jpg` `/logo.png` `/favicon.png` imágenes. `/robots.txt` (no indexar nada de lo anterior). `/` portada.

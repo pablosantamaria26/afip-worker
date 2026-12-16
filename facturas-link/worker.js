@@ -3,6 +3,7 @@
      /f/<nombre-del-pdf>       página con logo, datos del comprobante y botón al PDF;
                                para WhatsApp/Telegram/etc. lleva la vista previa (título, texto, imagen).
      /f/<nombre-del-pdf>/pdf   redirige al PDF real (sigue en Supabase Storage).
+     /catalogo                 catálogo Queruclor público (16/12/2026, catalogo.js).
      /og.jpg /logo.png /favicon.png  imágenes propias.
    El nombre del PDF trae un sufijo aleatorio (FAA_00005-00000143_mwuncsj2_657c5ce2): no se adivina.
    Los datos salen de la función factura_publica() (anon, solo lo que ya dice el PDF).
@@ -14,6 +15,7 @@
    /r/<pdf> y /nc/<pdf>, con los datos de qr_documento_publico() y el PDF en el bucket público qr-documentos. */
 import { OG_JPG, LOGO_PNG, FAVICON_PNG } from "./assets.js";
 import QR from "qrcode/lib/core/qrcode.js";
+import { paginaCatalogo, paginaCatalogoError, leerCatalogo } from "./catalogo.js";
 
 const TIPOS = { 1: "Factura A", 6: "Factura B", 11: "Factura C", 51: "Factura M", 2: "Nota de débito A", 7: "Nota de débito B", 12: "Nota de débito C",
   3: "Nota de crédito A", 8: "Nota de crédito B", 13: "Nota de crédito C", 201: "Factura de crédito A", 206: "Factura de crédito B", 211: "Factura de crédito C",
@@ -236,6 +238,13 @@ export async function atender(req, env, fetchFn = fetch) {
   if (u.pathname === "/favicon.png" || u.pathname === "/favicon.ico") return imagen(FAVICON_PNG, "image/png");
   if (u.pathname === "/robots.txt") return new Response("User-agent: *\nDisallow: /f/\nDisallow: /r/\nDisallow: /nc/\nDisallow: /*-*-*\n", { headers: { "Content-Type": "text/plain" } });
   if (u.pathname === "/") return html(paginaInicio({ url, dominio }), 200, "public, max-age=3600");
+  /* 16/12/2026: catálogo Queruclor público, siempre al día (catalogo_publico(), migración 076). Se cachea 10 minutos. */
+  if (u.pathname === "/catalogo" || u.pathname === "/catalogo/") {
+    let datos = null;
+    try { datos = await leerCatalogo(env, fetchFn); } catch (e) { datos = null; }
+    if (!datos) return html(paginaCatalogoError({ url, dominio }), 503, "no-store");
+    return html(paginaCatalogo(datos, { url: dominio + "/catalogo", dominio, supabaseUrl: env.SUPABASE_URL }), 200, "public, max-age=600");
+  }
   const noHay = () => html(paginaNoEncontrada({ url, dominio }), 404, "no-store");
   /* Link corto: /<pv>-<nro>-<clave> (también .pdf o /pdf). */
   const c = u.pathname.match(/^\/(\d{1,5})-(\d{1,8})-([A-Za-z0-9]{6,12})(\.pdf)?(\/pdf)?\/?$/);
