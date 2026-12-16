@@ -1066,3 +1066,11 @@ contiene `id="pagar"`, `mercadolimpio.cs` y `<svg class="qr"`; una NC no lo trae
 - App sw v57: «En cola…» y aviso de cuándo sale el mail.
 
 **Pruebas:** `probar-corridas.js` 31/31 (incluye dos corridas reales simultáneas contra una ARCA que valida número y fecha), otro-canal 28/28 y el resto igual (240 en total). App revisada en 7 tamaños.
+
+## 24. Leyendas para consumidor final: transparencia fiscal y Línea 148 — 16/12/2026
+
+**Duda de Pablo:** la leyenda «Régimen de Transparencia Fiscal» aparecía en facturas con artículos de Queruclor y no en las de Make. Revisados 30 PDF reales de diciembre: **depende de la letra, no del producto.** Todas las B la llevan (Make 8/8, Queruclor 6/6); ninguna A (0/16). Es correcto: RG 5614/2024 (Ley 27.743) la pide para consumidor final y exentos; en las A el IVA va discriminado por alícuota.
+
+**Nuevo:** Ley 13.987 PBA, art. 2, con el número de la Res. 386/2026 del Ministerio de Producción (B.O. 22/10/2026): «Orientación al Consumidor Provincia de Buenos Aires · Línea 148» (reemplaza al 0800-222-9042). Obligatoria desde el 21/11/2026, «legible y destacada», en comprobantes a consumidor final. Va en todas las clase B (facturas y NC): extracto, Caja, directas y PDF regenerados (un solo generador). Está al pie del cuadro del QR para no agregar altura: siguen entrando 12 artículos en una hoja (debajo de los totales entraban 9).
+
+**Pruebas:** `probar-pdf.js` + `verificar-pdf.py`: 29 PDF sin observaciones; control nuevo: las dos leyendas en toda B, una vez y en la última hoja, y en ninguna A/M.

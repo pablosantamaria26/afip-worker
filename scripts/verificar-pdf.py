@@ -37,6 +37,11 @@ for r in res:
     if ar(r["total"]) not in textos[-1]: probs.append(f"total {ar(r['total'])} no figura en la última hoja")
     if r.get("neto") is not None and r.get("descripciones") and "B-" not in r["archivo"] and ar(r["neto"]) not in textos[-1]:
         probs.append(f"neto {ar(r['neto'])} no figura")
+    # 16/12/2026: leyendas a consumidor final (Ley 27.743 y Ley 13.987 PBA, Línea 148): en TODAS las B, una vez, en la última hoja; nunca en A/M
+    es_b = "-B-" in r["caso"] + "-"
+    for ley in ("Orientación al Consumidor Provincia de Buenos Aires · Línea 148", "TRANSPARENCIA FISCAL AL CONSUMIDOR (LEY 27.743)"):
+        veces = plano.upper().count(ley.upper())
+        if veces != (1 if es_b else 0) or (es_b and ley.upper() not in textos[-1].upper()): probs.append(f"leyenda «{ley[:22]}…» aparece {veces} veces")
     # QR en la última hoja (imagen distinta del logo) salvo vista previa
     if "vista-previa" not in r["caso"] and len(d[-1].get_images()) < 2: probs.append("falta QR en la última hoja")
     # textos fuera de la hoja o pisados

@@ -119,8 +119,13 @@ function infoTipoCbte(tipo) {
 const LEYENDA_CLASE_M = "OPERACIÓN SUJETA A RETENCIÓN";
 // RG 5003 (Ley 27.618): leyenda obligatoria en Factura A emitida a monotributistas
 const LEYENDA_MONOTRIBUTO = "El crédito fiscal discriminado en el presente comprobante, sólo podrá ser computado a efectos del Régimen de Sostenimiento e Inclusión Fiscal para Pequeños Contribuyentes de la Ley Nº 27.618";
+// 16/12/2026 — Ley 13.987 (Prov. de Buenos Aires), texto del art. 2, con el número que fijó la Res. 386/2026 del Ministerio de
+// Producción (Línea 148 en lugar del 0800-222-9042, obligatoria desde el 21/11/2026): en todo comprobante a consumidor final,
+// «legible y destacada». Los comprobantes a consumidor final son los clase B.
+const LEYENDA_CONSUMIDOR_PBA = { texto: "Orientación al Consumidor Provincia de Buenos Aires · Línea 148", destacada: true };
 function leyendasComprobante(tipo, condicionIvaReceptorId) {
   const out = [];
+  if (infoTipoCbte(tipo).letra === "B") out.push(LEYENDA_CONSUMIDOR_PBA);
   if (infoTipoCbte(tipo).letra === "M") out.push(LEYENDA_CLASE_M);
   if (Number(condicionIvaReceptorId) === 6) out.push(LEYENDA_MONOTRIBUTO);
   return out;

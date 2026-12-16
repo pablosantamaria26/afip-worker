@@ -84,6 +84,8 @@ const casos = [
   { id: "10-A-descripciones-largas", tipo: 1, rec: RI, its: items(18, { largo: true }) },
   { id: "11-B-consumidor-final", tipo: 6, rec: CF, its: items(6), ref: ["13724964", "17/10/2026"], nro: 9 },
   { id: "12-B-30-items", tipo: 6, rec: CF, its: items(30) },
+  // 16/12/2026: la leyenda de orientación al consumidor suma alto al cierre de las B: largos alrededor del salto de hoja
+  ...[1, 12, 14, 16, 18, 20, 22, 24, 26].map((n) => ({ id: `21-B-${String(n).padStart(2, "0")}-items`, tipo: 6, rec: CF, its: items(n), ref: ["05414799", "03/12/2026"] })),
   { id: "13-M-historica", tipo: 51, rec: RI, its: items(4), nro: 632 },
   { id: "14-A-monotributo-con-descuento", tipo: 1, rec: MONO, its: items(5), descuento: true },
   { id: "15-A-manual-sin-referencia", tipo: 1, rec: RI, its: items(3), venta: "Efectivo" },
