@@ -1021,7 +1021,7 @@ Total **$1.064.000**. No se tocaron: anularlas (NC) es una decisión de Pablo co
 **Estado:** nada publicado. Orden de publicación y verificaciones en `facturas-link/LEEME.md`.
 
 
-## 25. Link corto, «Pagá por transferencia», recibos/NC con link y mail desde facturas@ — 16/12/2026 (construido y probado, SIN PUBLICAR)
+## 25. Link corto, «Pagá por transferencia», recibos/NC con link y mail desde facturas@ — 16/12/2026 (PUBLICADO el mismo día, `9828576`)
 
 **Pedido de Pablo (16/12):** (1) datos de pago en la página de la factura con botón copiar y QR; (2) recibos y
 notas de crédito con el mismo link lindo; (3) mandar la factura por mail desde `facturas@mercadolimpio.ar`
@@ -1055,7 +1055,7 @@ navegador 17/17, estado de cuenta 23/23.
   `2026-12-LINKS-CORTOS-MAIL`. Prueba del módulo 6/6; `index.js` parsea.
 - FacturacionML: `linkPublicoFactura` corto en `app.js`, SW `v58`.
 
-**Publicar (orden, todo junto, con OK de Pablo):** ver `Queruclor/docs/parches/2026-12-16-documentos-link/LEEME-PUBLICACION.md`.
+**Publicado 16/12 con OK de Pablo (todo junto, verificado paso a paso):** ver `Queruclor/docs/parches/2026-12-16-documentos-link/LEEME-PUBLICACION.md`.
 
 ## 23. Corridas de a una y un solo mail al contador con las dos cuentas — 16/12/2026
 
