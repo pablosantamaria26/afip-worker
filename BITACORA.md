@@ -1019,3 +1019,50 @@ Total **$1.064.000**. No se tocaron: anularlas (NC) es una decisión de Pablo co
 **Gotchas:** el token OAuth de wrangler no tiene permiso de DNS (el dominio personalizado quizá haya que agregarlo desde el panel). La copia local de CajaMercadoLimpio está atrasada respecto de `origin/main`: publicar siempre desde el worktree o tras `git pull`. Playwright: lanzar con `channel: "chrome"` (no hay Chromium descargado).
 
 **Estado:** nada publicado. Orden de publicación y verificaciones en `facturas-link/LEEME.md`.
+
+
+## 24. «Pagá por transferencia» en la página de la factura — 16/12/2026 (construido y probado, SIN PUBLICAR)
+
+**Pedido de Pablo (16/12):** con el dominio propio andando, ponerle a la página de la factura los datos de pago
+(alias y CBU con botón copiar) y un QR. Datos: Santander, cuenta corriente en pesos, alias `mercadolimpio.cs`,
+CBU 0720533020000002757618, CUIT 23-33238231-4, titular PABLO DANIEL SANTAMARIA.
+
+**Hecho (`facturas-link/`):**
+- `worker.js`: `datosPago(env)` (vars `PAGO_ALIAS/CBU/CUIT/TITULAR/BANCO/CUENTA`; sin CBU de 22 dígitos no hay
+  sección), `seccionPago()` con filas Alias / CBU (agrupado de a 4) / CUIT (con guiones) / Titular / Banco,
+  botones **Copiar** (copian el valor crudo, sin espacios) y «Copiar todos los datos» (incluye el importe),
+  `qrSvg()` con el núcleo de `qrcode` (QR del link de la factura + `#pagar`, para que quien la ve en la PC
+  la abra en el celular; oculto en ≤ 430 px). Script de copiado inline con `execCommand` de respaldo. Las
+  notas de crédito no muestran la sección. `#pagar:target` resalta el cuadro.
+- `wrangler.toml`: vars `PAGO_*` (cambiar ahí y volver a publicar).
+- `prueba.js`: 60/60 (antes 34): sección presente con los 5 datos, 4 `data-copiar` crudos, QR presente y
+  determinista, sin CBU no hay sección ni script, NC sin sección, comillas escapadas; capturas en 6 anchos ×
+  2 temas sin desborde, pago debajo del botón, filas sin solaparse, Copiar ≥ 40 px, y clic real en «Copiar»
+  del CBU → «Copiado» (portapapeles verificado donde el contexto lo permite). QR renderizado en Chrome y
+  decodificado con OpenCV → devuelve exactamente la URL con `#pagar`.
+- `wrangler deploy --dry-run` empaqueta bien (239 KB con la librería; sin `nodejs_compat`).
+- Corregido antes de dar por bueno: el CBU y el titular se partían en lugares feos en 390 px por
+  `word-break:break-all` → agrupado de a 4 y solo `overflow-wrap:anywhere`.
+
+**Qué NO es:** un QR interoperable de Transferencias 3.0 (requiere aceptador de pagos; no sale de un CBU).
+
+**Publicar:** `wrangler deploy` en `facturas-link/` (el secreto `SUPABASE_ANON_KEY` ya está; las vars
+nuevas viajan con el toml). Verificar: `curl https://facturas.mercadolimpio.ar/f/FAA_00005-00000143_mwuncsj2_657c5ce2`
+contiene `id="pagar"`, `mercadolimpio.cs` y `<svg class="qr"`; una NC no lo trae. No toca Caja ni Supabase.
+
+## 23. Corridas de a una y un solo mail al contador con las dos cuentas — 16/12/2026
+
+**Disparador:** Pablo corrió las dos cuentas juntas y a Sticco le llegaron dos mails (12:14 con 67 facturas y 12:16 con 79). Preguntó si podía salir uno solo.
+
+**Revisión de la corrida del 16/12 (solo lectura):** 79 facturas, $14.675.136,94 (64 cuenta única + 15 cuenta corriente). Sin huecos, sin duplicados, todas con PDF. El primer mail llevaba un total parcial porque la otra corrida seguía emitiendo.
+
+**Problema de fondo:** las dos corridas emitieron A LA VEZ sobre el PV 5 (números intercalados desde A-254). Cada una pide el último número y emite: si se cruzan, ARCA rechaza (10016) y el reintento pasaba a la fecha de hoy. El 16/12 fue inofensivo (11/12 → 16/12, mismo mes); a fin de mes manda facturas al mes siguiente. Simulado con 16 facturas de noviembre: 7 con fecha de diciembre y 1 error.
+
+**Qué se hizo:**
+- `lib/corridas-extracto.js`: cola (una corrida por vez) y reporte pendiente. Con las dos cuentas sale en el momento; con una sola espera 10 min desde que terminó (subir otro archivo renueva la espera). Se guarda en `registros-internos/reporte-pendiente.json`, se retoma al reiniciar y se borra cuando el mail salió; 3 intentos. Meses distintos → un mail por mes.
+- `generarReporteExtracto({ corridas })`: un Excel con «Extracto Cta. única», «Extracto Cta. cte.», «No facturado …» de cada una e impuestos juntos. Con una cuenta, el Excel de siempre. El asunto dice qué cuenta/s.
+- 10016 por NÚMERO (la Caja emitió en el medio): se reintenta con la misma fecha; recién si vuelve a fallar, con la de hoy.
+- `facturas-otro-canal.js` regla 4a: nombre en el email de la factura + importe (±$2) = pago seguro («Ya facturada · Caja»). Caso Giménez 14/12 $1.546.213,00 = FA-A-141 $1.546.213,32.
+- App sw v57: «En cola…» y aviso de cuándo sale el mail.
+
+**Pruebas:** `probar-corridas.js` 31/31 (incluye dos corridas reales simultáneas contra una ARCA que valida número y fecha), otro-canal 28/28 y el resto igual (240 en total). App revisada en 7 tamaños.

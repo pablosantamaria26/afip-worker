@@ -24,6 +24,12 @@ const fa = (comprobante, cuit, total, fecha, extra = {}) => Object.assign({ comp
   t("dos facturas iguales al mismo CUIT y dos transferencias: cada una con la suya (nada queda libre, nada se duplica)", r.marcas.every(m => m && m.tipo === "caja") && new Set(r.marcas.map(m => m.comprobante)).size === 2, r.marcas);
   r = C.emparejar([tr("2026-11-10", 100000, "27228752563")], [fa("FA-M-00005-00000635", "27228752563", 173624.01, "2026-11-01", { origen: "manual", remito: "" })]);
   t("factura manual (no de la Caja) del mismo CUIT con otro importe → «posible» y lo dice", r.marcas[0] && r.marcas[0].tipo === "posible" && /otro canal/.test(r.marcas[0].motivo), r.marcas);
+  /* 16/12/2026: nombre en el email + importe = es el pago (caso real: Giménez $1.546.213,00 por la factura de $1.546.213,32). */
+  const frag = [fa("FA-A-00005-00000141", "30719055806", 1546213.32, "2026-11-20", { nombre: "FRAGANCIAS PERFUMERIAS S.A.", email: "carlosgimenez358@gmail.com" })];
+  r = C.emparejar([tr("2026-12-14", 1546213, "20300210040", "carlos daniel gimenez")], frag);
+  t("otro CUIT, pero coinciden el nombre (email) y el importe → «caja» seguro, ya no «a revisar»", r.marcas[0] && r.marcas[0].tipo === "caja" && /mismo importe/.test(r.marcas[0].motivo), r.marcas);
+  r = C.emparejar([tr("2026-11-09", 737390.15, "20300210040", "carlos daniel gimenez"), tr("2026-12-14", 1546213, "20300210040", "carlos daniel gimenez")], frag);
+  t("… y otra transferencia suya por otro importe sigue «posible» (no se factura sola)", r.marcas[0] && r.marcas[0].tipo === "posible" && r.marcas[1].tipo === "caja", r.marcas);
   /* 01/12/2026: regla 5, importe exacto desde otro CUIT (caso real de la cuenta corriente: Débora García paga la factura a Sosa). */
   r = C.emparejar([tr("2026-11-20", 1156935, "20302644099", "debora elizabeth garcia")], [fa("FA-A-00005-00000142", "20352345165", 1156935, "2026-11-20", { nombre: "SOSA MAURO JAVIER" })]);
   t("otro CUIT pero el importe EXACTO de una factura de la Caja del período → «posible», con el comprobante y el nombre facturado", r.marcas[0] && r.marcas[0].tipo === "posible" && /FA-A-00005-00000142/.test(r.marcas[0].motivo) && /SOSA/.test(r.marcas[0].motivo) && /otro CUIT/.test(r.marcas[0].motivo), r.marcas);

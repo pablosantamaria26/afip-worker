@@ -31,6 +31,7 @@ const Ornella = require("./lib/conciliar-ornella");
 const OtroCanal = require("./lib/facturas-otro-canal");
 const Nunca = require("./lib/nunca-facturar");
 const Ingresos = require("./lib/ingresos-extracto");
+const { crearCorridas } = require("./lib/corridas-extracto");   // 16/12/2026: corridas de a una y un solo mail al contador
 const CtaCte = require("./lib/extracto-cuenta-corriente");   // 01/12/2026: extracto de la cuenta corriente (texto tabulado .xls)
 
 // ── Generador de PDF local (Chromium de puppeteer, A4 con paginación propia) ──
@@ -61,7 +62,7 @@ const app = express();
 app.use(express.json({ limit: "50mb" }));
 app.use(cors());
 
-const APP_VERSION = "2026-12-LINK-FACTURA";
+const APP_VERSION = "2026-12-UN-SOLO-MAIL";
 const DEBUG = String(process.env.DEBUG || "0") === "1";
 
 const CUIT_DISTRIBUIDORA = Number(process.env.CUIT_DISTRIBUIDORA);
@@ -3947,6 +3948,7 @@ app.post("/procesar-extracto", upload.single("extracto"), async (req, res) => {
     jobsProcesar.set(jobId, { jobId, estado: "procesando", inicio: new Date().toISOString() });
 
     res.json({ ok: true, jobId, estado: "procesando" });
+    Corridas.renovar();   // 16/12/2026: probablemente sea la otra cuenta: el mail al contador espera para salir junto
 
     procesarExtractoArchivo(jobId, {
       filePath: req.file.path,
@@ -3982,9 +3984,22 @@ app.get("/estado-procesar/:jobId", (req, res) => {
 
 // ── generarReporteExtracto ────────────────────────────────────────
 // Genera y envía el Excel de conciliación del extracto mensual.
-async function generarReporteExtracto({ resultados, todasTransferencias, emailReporte, fecha, totalFacturado, impuestos, fechaCorrida, cuenta }) {
-  /* 01/12/2026: rótulo de la cuenta del extracto («Cta. cte. 533-027576/1» o «Cta. única»). */
-  const rotuloCuenta = cuenta && (cuenta.tipo === "corriente" || cuenta.tipo === "ahorro") ? `${cuenta.tipo === "ahorro" ? "Caja de ahorro" : "Cta. cte."} ${cuenta.numero || ""}`.trim() : "Cta. única";
+/* 16/12/2026: acepta VARIAS corridas (`corridas`: cuenta única + cuenta corriente) y arma un solo Excel y un solo mail. Con una
+   sola (o con los parámetros sueltos de siempre) el Excel es el de siempre. Devuelve true si el mail salió. */
+async function generarReporteExtracto({ corridas, resultados, todasTransferencias, emailReporte, fecha, totalFacturado, impuestos, fechaCorrida, cuenta }) {
+  const lista = (Array.isArray(corridas) && corridas.length ? corridas : [{ resultados, todasTransferencias, totalFacturado, impuestos, cuenta }]).map(c => {
+    const cc = c.cuenta && (c.cuenta.tipo === "corriente" || c.cuenta.tipo === "ahorro");
+    /* rótulo: «Cta. cte. 533-027576/1» / «Cta. única»; corto: nombre de hoja (Excel no admite «/») */
+    const corto = cc ? (c.cuenta.tipo === "ahorro" ? "Caja de ahorro" : "Cta. cte.") : "Cta. única";
+    return { ...c, resultados: c.resultados || [], corto, rotulo: cc ? `${corto} ${c.cuenta.numero || ""}`.trim() : corto };
+  });
+  /* La cuenta única va primero; si hubiera dos corridas de la misma cuenta, la segunda se numera. */
+  lista.sort((a, b) => (a.corto === "Cta. única" ? 0 : 1) - (b.corto === "Cta. única" ? 0 : 1));
+  lista.forEach((c, i) => { const n = lista.slice(0, i).filter(x => x.corto === c.corto).length; c.hoja = n ? `${c.corto} (${n + 1})` : c.corto; });
+  const varias = lista.length > 1;
+  const cuentasTxt = [...new Set(lista.map(c => c.corto))].join(" + ");
+  resultados = lista.flatMap(c => c.resultados);
+  totalFacturado = round2(lista.reduce((s, c) => s + Number(c.totalFacturado || 0), 0));
   try {
     const wb = new ExcelJS.Workbook();
     wb.creator = "Mercado Limpio";
@@ -4231,7 +4246,10 @@ async function generarReporteExtracto({ resultados, todasTransferencias, emailRe
     // ══════════════════════════════════════════════════════════════
     // HOJA 3: EXTRACTO BANCARIO — solo muestra lo facturado en esta corrida
     // ══════════════════════════════════════════════════════════════
-    const wsE = wb.addWorksheet("Extracto Bancario");
+    // Con varias corridas, una hoja por cuenta.
+    for (const corr of lista) {
+    const { resultados, todasTransferencias, rotulo: rotuloCuenta } = corr;
+    const wsE = wb.addWorksheet(varias ? `Extracto ${corr.hoja}` : "Extracto Bancario");
     wsE.properties.tabColor = C.grnFg;
     wsE.properties.defaultRowHeight = 17;
     wsE.columns = [
@@ -4303,18 +4321,21 @@ async function generarReporteExtracto({ resultados, todasTransferencias, emailRe
 
     wsE.views = [{ state: "frozen", ySplit: 7, xSplit: 0, showGridLines: false }];
     wsE.autoFilter = { from: { row: 7, column: 1 }, to: { row: 7, column: 6 } };
+    }
 
     // ── HOJA 4: INGRESOS NO FACTURADOS Y POR QUÉ (24/11/2026) ────
     // Cada transferencia recibida con su situación (facturada, Ornella, Caja, personal, a revisar, sin facturar) y respaldo.
     /* Una falla acá NUNCA frena el reporte: la hoja se omite. */
-    let ingresos = null;
-    try {
-      ingresos = await Ingresos.armar({ supabase, Ornella, OtroCanal, Nunca }, todasTransferencias, resultados);
-      Ingresos.agregarHoja(wb, { ...ingresos, periodo: `${mesNombreCap} · ${rotuloCuenta}`, fechaCorrida: fechaCorrida || todayISO() });
-    } catch (eIng) {
-      console.error("⚠️ [Reporte] No se pudo armar la hoja de ingresos no facturados (el reporte sale igual):", eIng?.message);
-      ingresos = null;
-      try { const w = wb.getWorksheet("Ingresos no facturados"); if (w) wb.removeWorksheet(w.id); } catch {}
+    for (const corr of lista) {
+      const nombreHoja = varias ? `No facturado ${corr.hoja}` : "Ingresos no facturados";
+      try {
+        corr.ingresos = await Ingresos.armar({ supabase, Ornella, OtroCanal, Nunca }, corr.todasTransferencias, corr.resultados);
+        Ingresos.agregarHoja(wb, { ...corr.ingresos, nombreHoja, hojaExtracto: varias ? `Extracto ${corr.hoja}` : "Extracto Bancario", periodo: `${mesNombreCap} · ${corr.rotulo}`, fechaCorrida: fechaCorrida || todayISO() });
+      } catch (eIng) {
+        console.error("⚠️ [Reporte] No se pudo armar la hoja de ingresos no facturados (el reporte sale igual):", eIng?.message);
+        corr.ingresos = null;
+        try { const w = wb.getWorksheet(nombreHoja); if (w) wb.removeWorksheet(w.id); } catch {}
+      }
     }
 
     // ── HOJA 5: RETENCIONES E IMPUESTOS BANCO (24/11/2026) ──────
@@ -4322,14 +4343,16 @@ async function generarReporteExtracto({ resultados, todasTransferencias, emailRe
     /* Una falla acá NUNCA frena el reporte de facturación: la hoja se omite y no se registra nada como enviado. */
     let impClas = { nuevos: [], yaEnviados: [] };
     try {
-    const impMovs = ImpBanco.normalizarMovimientos(impuestos && impuestos.movimientos);
+    const conImp = lista.map(c => c.impuestos).filter(Boolean);
+    const unir = k => [...new Set(conImp.map(i => i[k]).filter(Boolean))].join(" + ");
+    const impMovs = ImpBanco.normalizarMovimientos(conImp.flatMap(i => Array.isArray(i.movimientos) ? i.movimientos : []));
     impClas = await ImpBanco.clasificar(supabase, impMovs);
     ImpBanco.agregarHojaImpuestos(wb, {
-      cuenta: impuestos && impuestos.cuenta, periodoExtracto: impuestos && impuestos.periodoExtracto, fechaCorrida: fechaCorrida || todayISO(),
+      cuenta: unir("cuenta"), periodoExtracto: unir("periodoExtracto"), fechaCorrida: fechaCorrida || todayISO(),
       nuevos: impClas.nuevos, yaEnviados: impClas.yaEnviados, historial: impClas.historial,
-      aRevisar: (impuestos && Array.isArray(impuestos.aRevisar) ? impuestos.aRevisar : []).slice(0, 50).map(d => ({ fecha: String(d.fecha || ""), descripcion: String(d.descripcion || "").slice(0, 200), referencia: String(d.referencia || ""), importe: Number(d.importe) || 0 })),
-      anteriores: Number(impuestos && impuestos.anteriores) || 0,
-      aviso: impuestos ? impClas.aviso : "Este extracto no era el Excel del banco (PDF o imagen): las retenciones se leen solo del Excel «Últimos movimientos».",
+      aRevisar: conImp.flatMap(i => Array.isArray(i.aRevisar) ? i.aRevisar : []).slice(0, 50).map(d => ({ fecha: String(d.fecha || ""), descripcion: String(d.descripcion || "").slice(0, 200), referencia: String(d.referencia || ""), importe: Number(d.importe) || 0 })),
+      anteriores: conImp.reduce((s, i) => s + (Number(i.anteriores) || 0), 0),
+      aviso: conImp.length === lista.length ? impClas.aviso : conImp.length ? "Uno de los extractos no era el archivo del banco (PDF o imagen): sus retenciones no se pudieron leer." : "Este extracto no era el Excel del banco (PDF o imagen): las retenciones se leen solo del Excel «Últimos movimientos».",
     });
     } catch (eImp) {
       console.error("⚠️ [Reporte] No se pudo armar la hoja de retenciones (el reporte sale igual):", eImp?.message);
@@ -4350,7 +4373,7 @@ async function generarReporteExtracto({ resultados, todasTransferencias, emailRe
       to: paraContador,
       cc: [emailReporte].filter(e => e && !paraContador.includes(e)),
       reply_to: emailReporte || GMAIL_USER,
-      subject: `📊 Conciliación ${mesNombreCap} — ${todasFacturasMes.length} facturas · $${formatMoneyAR(totalMesCompleto)}`,
+      subject: `📊 Conciliación ${mesNombreCap} · ${cuentasTxt} — ${todasFacturasMes.length} facturas · $${formatMoneyAR(totalMesCompleto)}`,
       html: `
 <div style="font-family:'Segoe UI',Arial,sans-serif;background:#f4f7fb;padding:32px 0;">
   <div style="max-width:580px;margin:0 auto;background:#fff;border-radius:12px;overflow:hidden;box-shadow:0 2px 12px rgba(0,0,0,0.08);">
@@ -4358,7 +4381,7 @@ async function generarReporteExtracto({ resultados, todasTransferencias, emailRe
     <div style="background:#1E3A5F;padding:28px 32px 20px;">
       <div style="font-size:11px;color:#8BA4BC;text-transform:uppercase;letter-spacing:1px;margin-bottom:6px;">Mercado Limpio</div>
       <div style="font-size:22px;font-weight:700;color:#fff;">Reporte de Conciliación</div>
-      <div style="font-size:14px;color:#8BA4BC;margin-top:4px;">${mesNombreCap}</div>
+      <div style="font-size:14px;color:#8BA4BC;margin-top:4px;">${mesNombreCap} · ${cuentasTxt}</div>
     </div>
 
     <table width="100%" cellpadding="0" cellspacing="0" style="background:#142A47;">
@@ -4380,7 +4403,7 @@ async function generarReporteExtracto({ resultados, todasTransferencias, emailRe
     <div style="height:3px;background:#C97A3A;"></div>
 
     <div style="padding:24px 32px;">
-      <p style="margin:0 0 16px;color:#4A6A8A;font-size:13px;">Adjunto encontrás el Excel con el detalle completo:</p>
+      <p style="margin:0 0 16px;color:#4A6A8A;font-size:13px;">Adjunto encontrás el Excel con el detalle completo${varias ? " de las dos cuentas, en un solo envío" : ` de la ${cuentasTxt}`}. El total del mes incluye todo lo facturado hasta este envío: si recibís otro reporte del mismo mes, vale el último.</p>
 
       <table style="width:100%;border-collapse:collapse;">
         <tr>
@@ -4396,21 +4419,21 @@ async function generarReporteExtracto({ resultados, todasTransferencias, emailRe
             <strong style="color:#1E3A5F;margin-left:8px;">Notas de Crédito</strong>
             <span style="color:#6B8CAD;font-size:12px;margin-left:4px;">— ${ncsDelMes.length} NC${ncsDelMes.length !== 1 ? "s" : ""}</span>
           </td>
-        </tr>
+        </tr>${lista.map(c => `
         <tr>
           <td style="padding:10px 12px;background:#F0F4F8;border-bottom:1px solid #D8E3EE;">
             <span style="font-size:15px;">🟢</span>
-            <strong style="color:#1E3A5F;margin-left:8px;">Extracto Bancario</strong>
-            <span style="color:#6B8CAD;font-size:12px;margin-left:4px;">— ${corrida} emitidas en esta corrida · ${rotuloCuenta}</span>
+            <strong style="color:#1E3A5F;margin-left:8px;">${varias ? `Extracto ${c.hoja}` : "Extracto Bancario"}</strong>
+            <span style="color:#6B8CAD;font-size:12px;margin-left:4px;">— ${c.resultados.filter(r => r.ok && !r.skipped).length} emitidas en esta corrida · $${formatMoneyAR(c.totalFacturado)} · ${c.rotulo}</span>
           </td>
-        </tr>${ingresos ? `
+        </tr>${c.ingresos ? `
         <tr>
           <td style="padding:10px 12px;background:#F0F4F8;border-bottom:1px solid #D8E3EE;">
             <span style="font-size:15px;">🟣</span>
-            <strong style="color:#1E3A5F;margin-left:8px;">Ingresos no facturados</strong>
-            <span style="color:#6B8CAD;font-size:12px;margin-left:4px;">— ${Ingresos.textoEmail(ingresos.resumen)} · $${formatMoneyAR(ingresos.resumen.noFacturado.importe)}</span>
+            <strong style="color:#1E3A5F;margin-left:8px;">${varias ? `No facturado ${c.hoja}` : "Ingresos no facturados"}</strong>
+            <span style="color:#6B8CAD;font-size:12px;margin-left:4px;">— ${Ingresos.textoEmail(c.ingresos.resumen)} · $${formatMoneyAR(c.ingresos.resumen.noFacturado.importe)}</span>
           </td>
-        </tr>` : ""}
+        </tr>` : ""}`).join("")}
         <tr>
           <td style="padding:10px 12px;background:#F0F4F8;border-radius:0 0 8px 8px;">
             <span style="font-size:15px;">🏦</span>
@@ -4444,13 +4467,22 @@ async function generarReporteExtracto({ resultados, todasTransferencias, emailRe
       try { await ImpBanco.registrarEnviados(supabase, impClas.nuevos, { id: `rep_${Date.now()}`, en: new Date().toISOString() }); console.log(`✅ [Reporte] Retenciones registradas como enviadas: ${impClas.nuevos.length}`); }
       catch (eReg) { console.error("⚠️ [Reporte] No se pudo registrar lo enviado (la próxima corrida puede repetirlo):", eReg?.message); }
     }
+    return true;
   } catch (e) {
     console.error("⚠️ [Reporte] Error generando reporte:", e?.message);
+    return false;
   }
 }
 
 // ── Store de jobs de extracto (in-memory + Supabase Storage al terminar) ──
 const jobsExtracto = new Map();
+
+/* 16/12/2026: las corridas se hacen de a una y el reporte sale en un solo mail con las dos cuentas (lib/corridas-extracto.js). */
+const Corridas = crearCorridas({
+  supabase: () => supabase,
+  enviar: (corridas, fecha) => generarReporteExtracto({ corridas, fecha, emailReporte: corridas[0].emailReporte, fechaCorrida: corridas[corridas.length - 1].fechaCorrida }),
+});
+setTimeout(() => Corridas.recuperar(), 5000);
 
 async function persistirJobExtracto(jobId, estado) {
   if (!supabase) return;
@@ -4480,6 +4512,7 @@ async function procesarExtractoEnBackground(jobId, { transferencias, todasTransf
   cuenta = cuenta || { tipo: "unica", catalogo: "habitual" };
   job.cuenta = cuenta;
   const esCC = cuenta.tipo === "corriente" || cuenta.tipo === "ahorro";
+  job.enCola = false;
   console.log(`ℹ️ [Extracto] Cuenta ${cuenta.tipo}${cuenta.numero ? " " + cuenta.numero : ""} · artículos: ${cuenta.catalogo}`);
 
   // ── Ventana de fechas de AFIP (WSFEv1, Concepto 1 = productos) ────────────
@@ -4717,8 +4750,8 @@ async function procesarExtractoEnBackground(jobId, { transferencias, todasTransf
       }
 
       let nro, afipResult;
-      let fechaFactEfectiva = fechaFact;
-      for (let intento = 0; intento <= 2; intento++) {
+      let fechaFactEfectiva = fechaFact, choques = 0;
+      for (let intento = 0; intento <= 3; intento++) {
         nro = (await afip.ElectronicBilling.getLastVoucher(pv, tipoFactura)) + 1;
         const vd = {
           CantReg: 1, PtoVta: pv, CbteTipo: tipoFactura, Concepto: 1,
@@ -4735,7 +4768,14 @@ async function procesarExtractoEnBackground(jobId, { transferencias, todasTransf
           break;
         } catch (afipErr) {
           const msg = String(afipErr?.message || "");
-          if (intento < 2 && msg.includes("10016")) {
+          if (intento < 3 && msg.includes("10016")) {
+            /* 16/12/2026: si mientras tanto otro emitió (cambió el último número), el rechazo fue por el NÚMERO: se reintenta con
+               la misma fecha. Antes pasaba directo a la fecha de hoy y a fin de mes la factura se iba al mes siguiente. */
+            if (!choques && (await afip.ElectronicBilling.getLastVoucher(pv, tipoFactura)) + 1 !== nro) {
+              choques++;
+              console.warn(`⚠️ [AFIP] 10016 por número (otro comprobante tomó el ${nro}): se reintenta con la misma fecha`);
+              continue;
+            }
             // En el reintento usamos hoy: puede ser error de número O de fecha (si el último
             // comprobante fue emitido con fecha posterior a fechaFact, AFIP rechaza la fecha vieja)
             fechaFactEfectiva = todayISO();
@@ -4845,6 +4885,10 @@ async function procesarExtractoEnBackground(jobId, { transferencias, todasTransf
     await persistirJobExtracto(jobId, job);
   }
 
+  /* 16/12/2026: el reporte no se manda acá: se suma a lo pendiente y sale junto con la otra cuenta (o solo, a los 10 minutos).
+     El período conciliado es el de las transferencias del extracto (no "hoy"): el Excel mira agosto aunque la corrida sea el 1/9. */
+  await Corridas.agregar({ jobId, resultados: job.resultados, todasTransferencias, emailReporte, fecha: `${String(primeraTransf).slice(0, 7)}-15`, totalFacturado: job.totalFacturado, impuestos, fechaCorrida: todayISO(), cuenta });
+
   job.estado = "terminado";
   job.fin    = new Date().toISOString();
   const emitidas = job.resultados.filter(r => r.ok && !r.skipped).length;
@@ -4854,20 +4898,6 @@ async function procesarExtractoEnBackground(jobId, { transferencias, todasTransf
   // Persistir en Storage para que sobreviva reinicios del servidor
   await persistirJobExtracto(jobId, job);
 
-  // Generar Excel de conciliación en background.
-  // El período conciliado es el de las transferencias del extracto (no "hoy"),
-  // así el Excel mira agosto aunque la corrida sea el 1/9.
-  const periodoConciliado = `${String(primeraTransf).slice(0, 7)}-15`;
-  generarReporteExtracto({
-    resultados: job.resultados,
-    todasTransferencias,
-    emailReporte,
-    fecha: periodoConciliado,
-    totalFacturado: job.totalFacturado,
-    impuestos,
-    fechaCorrida: todayISO(),
-    cuenta
-  }).catch(e => console.error("⚠️ [Reporte] Error inesperado:", e?.message));
 }
 
 // ── POST /facturar-extracto ─────────────────────────────────────
@@ -4906,8 +4936,10 @@ app.post("/facturar-extracto", async (req, res) => {
     // Responder inmediatamente — el servidor sigue procesando aunque el celu se apague
     res.json({ ok: true, jobId, estado: "procesando", total: transferencias.length });
 
-    procesarExtractoEnBackground(jobId, { transferencias, todasTransferencias, condicionVenta, emailReporte, fecha, cbteFch, pv, impuestos, cuenta })
-      .catch(e => {
+    /* 16/12/2026: si hay otra corrida emitiendo, esta espera su turno (nunca dos a la vez sobre el mismo punto de venta). */
+    const turno = Corridas.encolar(() => procesarExtractoEnBackground(jobId, { transferencias, todasTransferencias, condicionVenta, emailReporte, fecha, cbteFch, pv, impuestos, cuenta }), jobId);
+    if (turno.enCola) { const j = jobsExtracto.get(jobId); j.enCola = true; persistirJobExtracto(jobId, j); console.log(`ℹ️ [Extracto] ${jobId} en cola: hay otra corrida emitiendo`); }
+    turno.fin.catch(e => {
         const job = jobsExtracto.get(jobId);
         if (job) { job.estado = "error"; job.errorMsg = e?.message; }
         console.error("❌ [Job Extracto] Error fatal:", e?.message);
@@ -4951,6 +4983,8 @@ app.get("/estado-extracto/:jobId", async (req, res) => {
     jobId: job.jobId,
     estado: job.estado,
     interrumpido: job.estado === "interrumpido",
+    enCola: !!job.enCola && job.estado === "procesando",
+    reporte: Corridas.estado(jobId),
     avisoSecuencia: job.avisoSecuencia || null,
     progreso: job.progreso,
     total: job.total,
