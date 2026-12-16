@@ -11,6 +11,16 @@ routes = [
 [vars]
 SUPABASE_URL = "https://gjeyvbidomxzofcdycya.supabase.co"
 BASE_PDF = "https://gjeyvbidomxzofcdycya.supabase.co/storage/v1/object/public/facturas-pdf/pdf/"
+# 16/12/2026: recibos y notas de crédito de Queruclor (bucket público qr-documentos, migración 073).
+BASE_DOC = "https://gjeyvbidomxzofcdycya.supabase.co/storage/v1/object/public/qr-documentos/"
 DOMINIO = "https://facturas.mercadolimpio.ar"
+# 16/12/2026: datos de la cuenta para «Pagá por transferencia» (Santander, cuenta corriente en pesos de Pablo).
+# Sin PAGO_CBU la sección no aparece. Cambiar acá y volver a publicar.
+PAGO_ALIAS = "mercadolimpio.cs"
+PAGO_CBU = "0720533020000002757618"
+PAGO_CUIT = "23332382314"
+PAGO_TITULAR = "PABLO DANIEL SANTAMARIA"
+PAGO_BANCO = "Santander"
+PAGO_CUENTA = "Cuenta corriente en pesos"
 
 # Secreto (wrangler secret put): SUPABASE_ANON_KEY — la llave pública del proyecto; solo llama a factura_publica().

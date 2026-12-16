@@ -62,7 +62,7 @@ const app = express();
 app.use(express.json({ limit: "50mb" }));
 app.use(cors());
 
-const APP_VERSION = "2026-12-UN-SOLO-MAIL";
+const APP_VERSION = "2026-12-LINKS-CORTOS-MAIL";
 const DEBUG = String(process.env.DEBUG || "0") === "1";
 
 const CUIT_DISTRIBUIDORA = Number(process.env.CUIT_DISTRIBUIDORA);
@@ -137,12 +137,12 @@ function errlog(...args) { console.error(...args); }
 // --- HELPERS ---
 const pad = (n, len) => String(n).padStart(len, "0");
 const onlyDigits = (s) => String(s ?? "").replace(/\D/g, "");
-// 14/12/2026: link público del comprobante para WhatsApp (facturas.mercadolimpio.ar/f/<nombre-del-pdf>): vista previa con logo,
-// cliente y total, y botón al PDF. El PDF sigue en Supabase Storage. Si la URL no es la del storage conocido, va tal cual.
-const linkPublicoFactura = (pdfUrl) => {
-  const m = String(pdfUrl || "").match(/\/facturas-pdf\/pdf\/([A-Za-z0-9_-]+)\.pdf(?:$|\?)/);
-  return m ? `https://facturas.mercadolimpio.ar/f/${m[1]}` : String(pdfUrl || "");
-};
+// 14/12/2026: link público del comprobante para WhatsApp (vista previa con logo, cliente y total, y botón al PDF).
+// 16/12/2026: ahora corto (facturas.mercadolimpio.ar/<pv>-<nro>-<clave>) y con el bloque «Ver en línea + Pagá por transferencia» de los mails: mail-pago.js.
+const { linkPublicoFactura, bloqueLinkYPagoMail } = require("./mail-pago");
+// Mails al cliente: salen de facturas@ y las respuestas van a ventas@ (Email Routing → Gmail de la distribuidora).
+const FROM_CLIENTE = `"Mercado Limpio Distribuidora" <facturas@mercadolimpio.ar>`;
+const REPLY_CLIENTE = "ventas@mercadolimpio.ar";
 function safeText(s) { return String(s ?? "").replace(/[<>]/g, ""); }
 const round2 = (n) => Math.round((Number(n || 0) + Number.EPSILON) * 100) / 100;
 
@@ -1337,6 +1337,7 @@ async function enviarEmailFactura({ mailParts, mailAttachments, rec, cuitCliente
             </table>
           </div>
           
+${bloqueLinkYPagoMail(mailParts.map(p => ({ comprobante: p.comprobante, link: linkPublicoFactura(p.pdfUrl) })), formatMoneyAR(totalMail))}
           <p style="font-size: 14px; color: #64748b; line-height: 1.6; background: #f1f5f9; padding: 12px; border-radius: 6px; text-align: center; margin-top: 25px;">
             📎 <strong>Importante:</strong> Adjunto a este correo encontrará el/los archivo(s) PDF oficial(es) autorizado(s) por ARCA/AFIP.
           </p>
@@ -1357,9 +1358,9 @@ async function enviarEmailFactura({ mailParts, mailAttachments, rec, cuitCliente
     if (!resendClient) throw new Error("Resend no configurado — revisar RESEND_API_KEY en variables de entorno");
     console.log("🚀 Enviando por Resend API...");
     const { data: resendData, error: resendError } = await resendClient.emails.send({
-      from: `"${EMISOR.nombreVisible}" <ventas@mercadolimpio.ar>`,
+      from: FROM_CLIENTE,
       to: emailAEnviar,
-      reply_to: GMAIL_USER,
+      reply_to: REPLY_CLIENTE,
       subject: subject,
       html: mailHtml,
       attachments: mailAttachments.map(at => ({
@@ -1886,9 +1887,9 @@ app.post("/regenerar-pdf", async (req, res) => {
     if (resendClient && emailDest && pdfBuffer?.length) {
       try {
         await resendClient.emails.send({
-          from: `"${EMISOR.nombreVisible}" <ventas@mercadolimpio.ar>`,
+          from: FROM_CLIENTE,
           to: emailDest,
-          reply_to: GMAIL_USER,
+          reply_to: REPLY_CLIENTE,
           subject: `Factura ${f.comprobante} — ${rec.nombre}`,
           html: `<p style="font-family:sans-serif">Adjunto el PDF de la factura <strong>${f.comprobante}</strong> por $${formatMoneyAR(impTotal)}.</p>`,
           attachments: [{ filename: nombreArchivoComprobante(f.comprobante, rec.nombre), content: pdfBuffer.toString("base64") }]
@@ -2699,6 +2700,7 @@ app.post("/reenviar-email", async (req, res) => {
               </div>
             </div>
           </div>
+${bloqueLinkYPagoMail([{ comprobante, link: linkPublicoFactura(pdfUrl) }], formatMoneyAR(Math.abs(totalNum)), { sinPago: /^NC/i.test(comprobante) || [3, 8, 53].includes(Number(f.cbte_tipo || f.cbteTipo || 0)) })}
           <p style="font-size:14px;color:#64748b;line-height:1.6;background:#f1f5f9;padding:12px;border-radius:6px;text-align:center;margin-top:25px;">
             📎 <strong>Importante:</strong> Adjunto a este correo encontrará el archivo PDF oficial autorizado por ARCA/AFIP.
           </p>
@@ -2717,9 +2719,9 @@ app.post("/reenviar-email", async (req, res) => {
 
     console.log(`🚀 [Reenvio] Enviando ${comprobante} a ${emailDestino}...`);
     const { data: sendData, error: sendError } = await resendClient.emails.send({
-      from: `"${EMISOR.nombreVisible}" <ventas@mercadolimpio.ar>`,
+      from: FROM_CLIENTE,
       to: emailDestino,
-      reply_to: GMAIL_USER,
+      reply_to: REPLY_CLIENTE,
       subject,
       html: mailHtml,
       attachments
@@ -3457,9 +3459,9 @@ app.post("/anular-comprobante", async (req, res) => {
         if (!resendClient) throw new Error("Resend no configurado — revisar RESEND_API_KEY en variables de entorno");
         console.log("🚀 [NC] Enviando vía Resend API...");
         const { data: ncResendData, error: ncResendError } = await resendClient.emails.send({
-          from: `"${EMISOR.nombreVisible}" <ventas@mercadolimpio.ar>`,
+          from: FROM_CLIENTE,
           to: emailDestino,
-          reply_to: GMAIL_USER,
+          reply_to: REPLY_CLIENTE,
           subject: subjectNC,
           html: mailHtmlNC,
           attachments: pdfBuffer?.length ? [{
