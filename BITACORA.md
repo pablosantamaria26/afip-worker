@@ -1107,3 +1107,5 @@ navegador 17/17, estado de cuenta 23/23.
 - `scripts/probar-items-mezcla.js` 11/11: 1.800 montos en los 3 modos, siempre al centavo, con artículos del catálogo y precio dentro del ±12 %; validación de la ruta.
 - Navegador 22/22 (app en prueba, emisión simulada): armado, otra combinación, cambio de monto, 4 modos, lo emitido = lo mostrado, la 2ª factura no repite la 1ª, remito, servidor caído, 9 tamaños sin desbordes.
 - Regresión: 240/240.
+
+**PUBLICADO el 17/12/2026:** servidor `main` = `c22f8f6` (`2026-12-FACTURA-MANUAL-MEZCLA`), app `main` = `7c07e50` (sw v59). Verificado en producción sin emitir: `/items-sugeridos` responde. En la app real, CUIT + $150.000 arma 4 renglones (Make, Romyl, Queruclor) que suman exacto, vista previa 4 ítems y $150.000, botón «Emitir factura», sin errores ni pedidos de emisión.
