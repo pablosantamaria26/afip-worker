@@ -1083,3 +1083,27 @@ navegador 17/17, estado de cuenta 23/23.
 **Pruebas:** `probar-pdf.js` + `verificar-pdf.py`: 29 PDF sin observaciones; control nuevo: las dos leyendas en toda B, una vez y en la última hoja, y en ninguna A/M.
 
 **§23 y §24 PUBLICADAS el 16/12/2026:** servidor `main` = `0612d84` (`2026-12-UN-SOLO-MAIL`), app `main` = `42189fa` (sw v57). Verificado en producción: vista previa B con las dos leyendas y A sin ninguna; extracto real de noviembre (30 ya facturadas, 0 ofrecidas); facturación simulada; app real v57 sin errores. Falta ver el primer mail combinado real. Otra sesión tiene sin guardar el link corto (app v58 y `facturas-link/`): no se tocó.
+
+## 25. Factura manual «confeccionada»: los renglones se arman solos con artículos reales — 17/12/2026
+
+**Pedido de Pablo:** que la factura manual salga completa con solo poner el CUIT, con una mezcla de artículos de limpieza (Make, Queruclor, Todoesponja y lo que haya cargado), en vez de un solo renglón «Artículos Varios».
+
+**Servidor (`2026-12-FACTURA-MANUAL-MEZCLA`):**
+- `POST /items-sugeridos {monto, modo}` arma los renglones con los mismos catálogos que el extracto. No emite nada. Modos:
+  - `mezcla` (por defecto): Make, Queruclor por caja y Romyl/Samantha/Todoesponja;
+  - `make`: Make y los otros, sin Queruclor;
+  - `queruclor`.
+- `lib/items-extracto.js` suma la opción `mezcla`. Reparto de renglones: el 1º de Queruclor, el 2º de los otros y el resto al azar (30 % / 20 % / 50 %). El cierre exacto puede caer en Make o en Queruclor. Sin `mezcla` no cambia nada.
+
+**App (sw v59):**
+- «Artículos de la factura» con cuatro opciones: Mezcla de todo · Make y otros · Queruclor · Una línea (texto libre, como antes). La elección queda recordada.
+- Con CUIT y monto se arman los renglones y se muestran, con «Otra combinación». La vista previa y la emisión usan exactamente esos renglones.
+- Si el servidor no responde, sale en una línea con aviso y «Reintentar».
+- Con un remito (PDF o foto) se respetan sus artículos. Si se cambia el monto, se arma de nuevo.
+
+**Error de la versión publicada, corregido:** después de emitir una factura manual, la app conservaba su renglón; la siguiente (sin recargar) salía con el monto de la anterior. Reproducido: escrita por $2.000, emitida por $1.000. Revisión de sep–dic: 5 manuales y ninguna afectada. Ahora, al emitir, se olvidan los renglones y el botón vuelve a «Emitir factura» al cambiar los datos.
+
+**Pruebas:**
+- `scripts/probar-items-mezcla.js` 11/11: 1.800 montos en los 3 modos, siempre al centavo, con artículos del catálogo y precio dentro del ±12 %; validación de la ruta.
+- Navegador 22/22 (app en prueba, emisión simulada): armado, otra combinación, cambio de monto, 4 modos, lo emitido = lo mostrado, la 2ª factura no repite la 1ª, remito, servidor caído, 9 tamaños sin desbordes.
+- Regresión: 240/240.

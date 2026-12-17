@@ -62,7 +62,7 @@ const app = express();
 app.use(express.json({ limit: "50mb" }));
 app.use(cors());
 
-const APP_VERSION = "2026-12-LINKS-CORTOS-MAIL";
+const APP_VERSION = "2026-12-FACTURA-MANUAL-MEZCLA";
 const DEBUG = String(process.env.DEBUG || "0") === "1";
 
 const CUIT_DISTRIBUIDORA = Number(process.env.CUIT_DISTRIBUIDORA);
@@ -1103,6 +1103,21 @@ app.post("/leer-remito-foto", upload.array("foto", 6), async (req, res) => {
   } finally {
     files.forEach(f => cleanupTempFile(f.path));
   }
+});
+
+/* 17/12/2026 — Factura manual «confeccionada»: con el monto, el servidor arma los renglones con artículos reales (los mismos
+   catálogos que el extracto). modo: "mezcla" (Make + Queruclor + Romyl/Samantha/Todoesponja), "make" o "queruclor".
+   No emite nada: la app muestra los renglones y los manda tal cual al emitir, así la vista previa y la factura coinciden. */
+app.post("/items-sugeridos", (req, res) => {
+  try {
+    const monto = round2(Number(req.body && req.body.monto));
+    if (!(monto > 0) || monto > 1e9) return res.status(400).json({ ok: false, message: "Monto inválido" });
+    const modo = ["mezcla", "make", "queruclor"].includes(req.body.modo) ? req.body.modo : "mezcla";
+    const items = buildItemsParaMonto(monto, modo === "make" ? "habitual" : modo);
+    const suma = round2(items.reduce((s, it) => s + Number(it.subtotalConIva || 0), 0));
+    if (!items.length || Math.abs(suma - monto) > 0.005) throw new Error(`el armado no cierra (${suma} vs ${monto})`);
+    res.json({ ok: true, modo, monto, items });
+  } catch (e) { res.status(500).json({ ok: false, message: e?.message || String(e) }); }
 });
 
 app.post("/debug/preview", async (req, res) => {
@@ -3639,8 +3654,16 @@ try {
 } catch (e) { console.warn("⚠️ [Items] Sin data/catalogo-queruclor.json:", e?.message); }
 
 // Ítems de las facturas de extracto: precios de lista reales y cantidades mayoristas (ver lib/items-extracto.js)
-// catalogo: "habitual" (Make/Romyl/…, cuenta única) o "queruclor" (cuenta corriente).
+// catalogo: "habitual" (Make/Romyl/…, cuenta única), "queruclor" (cuenta corriente) o "mezcla" (17/12/2026, factura manual:
+// Make + Queruclor + Romyl/Samantha/Todoesponja en la misma factura).
 function buildItemsParaMonto(montoTotal, catalogo) {
+  if (catalogo === "mezcla") {
+    return armarItemsMayoristas(montoTotal, {
+      otros: [...CATALOGO_ROMYL, ...CATALOGO_SAMANTHA, ...CATALOGO_TODOESPONJA],
+      makeFallback: CATALOGO_MAKE,
+      mezcla: CATALOGO_QUERUCLOR
+    });
+  }
   if (catalogo === "queruclor") {
     if (!CATALOGO_QUERUCLOR.length) throw new Error("No está cargado el catálogo de Queruclor (data/catalogo-queruclor.json)");
     return armarItemsMayoristas(montoTotal, { principal: CATALOGO_QUERUCLOR, otros: [] });
