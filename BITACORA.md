@@ -1109,3 +1109,17 @@ navegador 17/17, estado de cuenta 23/23.
 - Regresión: 240/240.
 
 **PUBLICADO el 17/12/2026:** servidor `main` = `c22f8f6` (`2026-12-FACTURA-MANUAL-MEZCLA`), app `main` = `7c07e50` (sw v59). Verificado en producción sin emitir: `/items-sugeridos` responde. En la app real, CUIT + $150.000 arma 4 renglones (Make, Romyl, Queruclor) que suman exacto, vista previa 4 ítems y $150.000, botón «Emitir factura», sin errores ni pedidos de emisión.
+
+## 26. Email único del cliente: el extracto y la factura manual se lo mandan solos — 18/12/2026 (PUBLICADO el mismo día)
+
+**Qué cambia:** el email del cliente vive en un solo lugar, la ficha `qr_clientes_fiscal` de Queruclor (migración 080). Lo cargan el Gestor de clientes, el alta de la App de Pedidos y la Caja, y lo usan el aviso de reparto, la Caja y este Worker.
+- **Extracto:** después de guardar cada factura, si el CUIT tiene email en la ficha (`qr_emails_por_cuit`, hasta 3 distintos si el CUIT es de varios locales), se le manda al cliente con el PDF. Nunca frena el extracto: la factura ya tiene CAE. El resultado de la corrida trae `emailCliente` y `emailClienteEstado`.
+- **Factura manual y de la Caja (`facturarCore`):** sin email escrito, se busca por CUIT antes de mandarla a la casilla propia. Con email escrito, se usa ese y, si el CUIT es de un solo cliente sin email, queda guardado en la ficha (`qr_email_completar_por_cuit`; nunca pisa uno existente ni guarda casillas propias).
+- **Llaves en Render:** `EXTRACTO_MAIL_CLIENTES=0` apaga el envío desde el extracto. `EXTRACTO_COPIA_HASTA=AAAA-MM-DD` define hasta cuándo va copia oculta a la casilla propia (por defecto 2026-12-26; «0» la apaga).
+- Código: `lib/email-cliente.js`. Prueba: `scripts/probar-email-cliente.js` 23/23, contra PGlite con todas las migraciones de Queruclor. Regresión de los otros 9 juegos: todo bien.
+
+**Publicado:** `main` = `9fe0348` (`2026-12-EMAIL-UNICO-CLIENTE`) en api-mercadolimpio y afip-worker.
+- **Problema de Render, no del código:** el primer deploy quedó 11 minutos esperando instancia y terminó «update_failed» por tiempo. Mientras tanto, ninguno de los dos servicios respondía (entre las 13:53 y las 14:22 hora argentina, unos 30 minutos).
+- Se resolvió disparando el deploy de nuevo a mano. A las 14:22 respondían los dos con la versión nueva, y el padrón también.
+- Con el mismo cambio se publicó en Queruclor: 080 en Supabase, Gestor `cool-hat-bdcf` (versión f3407db1) + pantalla (SW v13) y App de Pedidos v96.
+- **Falta:** ver el primer mail real del extracto, que llega con copia oculta a la casilla propia.
