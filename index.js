@@ -45,6 +45,7 @@ async function crearPdfLocal(html, _fileName) {
 const { createClient } = require("@supabase/supabase-js");
 const { armarItemsMayoristas } = require("./lib/items-extracto");
 const { leerRemitoFoto, MIMES_OK: MIMES_FOTO_OK } = require("./lib/remito-foto");
+const EmailCliente = require("./lib/email-cliente");   // 18/12/2026: email único del cliente (ficha de Queruclor, migración 080)
 
 const SUPABASE_URL = process.env.SUPABASE_URL || "";
 const SUPABASE_KEY = process.env.SUPABASE_KEY || "";
@@ -62,7 +63,7 @@ const app = express();
 app.use(express.json({ limit: "50mb" }));
 app.use(cors());
 
-const APP_VERSION = "2026-12-FACTURA-MANUAL-MEZCLA";
+const APP_VERSION = "2026-12-EMAIL-UNICO-CLIENTE";
 const DEBUG = String(process.env.DEBUG || "0") === "1";
 
 const CUIT_DISTRIBUIDORA = Number(process.env.CUIT_DISTRIBUIDORA);
@@ -1255,7 +1256,7 @@ app.post("/debug/preview", async (req, res) => {
   } catch (err) { res.status(500).send("Error generando vista previa: " + err.message); }
 });
 
-async function enviarEmailFactura({ mailParts, mailAttachments, rec, cuitCliente, domicilioRemitoIn, condicionVenta, subtotalBrutoIn, descuentoPctIn, descuentoImporteIn, totalFinalIn, emailAEnviar }) {
+async function enviarEmailFactura({ mailParts, mailAttachments, rec, cuitCliente, domicilioRemitoIn, condicionVenta, subtotalBrutoIn, descuentoPctIn, descuentoImporteIn, totalFinalIn, emailAEnviar, copiaOculta = "" }) {
   console.log("📨 [Email] Inicio envío vía Resend/Gmail...");
 
   try {
@@ -1374,7 +1375,8 @@ ${bloqueLinkYPagoMail(mailParts.map(p => ({ comprobante: p.comprobante, link: li
     console.log("🚀 Enviando por Resend API...");
     const { data: resendData, error: resendError } = await resendClient.emails.send({
       from: FROM_CLIENTE,
-      to: emailAEnviar,
+      to: EmailCliente.listaDestinos(emailAEnviar),
+      ...(copiaOculta ? { bcc: copiaOculta } : {}),
       reply_to: REPLY_CLIENTE,
       subject: subject,
       html: mailHtml,
@@ -1430,7 +1432,17 @@ async function facturarCore(body, extra = {}) {
 
     const domicilioRemitoIn = String(req.body.domicilioRemito || "").trim();
     const condicionVenta = String(req.body.condicionVenta || EMISOR.condicionVentaDefault);
-    const emailAEnviar = String(req.body.emailCliente || "").trim() || DEFAULT_EMAIL;
+    /* 18/12/2026: sin email escrito se busca el de la ficha única por CUIT (antes iba directo a la casilla propia).
+       Escrito a mano: se usa ese y, si el cliente no tenía, queda guardado en la ficha para la próxima. */
+    const emailTipeado = String(req.body.emailCliente || "").trim();
+    const dest = EmailCliente.destinoFactura({ tipeado: emailTipeado, base: emailTipeado ? [] : await EmailCliente.emailsPorCuit(supabase, cuitCliente), defecto: DEFAULT_EMAIL });
+    const emailAEnviar = dest.emailAEnviar;
+    const copiaOculta = dest.fuente === "ficha" && EmailCliente.copiaOcultaActiva() ? DEFAULT_EMAIL : "";
+    if (dest.fuente === "tipeado") {
+      EmailCliente.completarEmailPorCuit(supabase, cuitCliente, emailTipeado, extra.origen ? String(extra.origen).toUpperCase() : "FACTURACION", [DEFAULT_EMAIL])
+        .then(r => { if (r && r.ok && !r.sin_cambios) console.log(`📧 [Email cliente] ${cuitCliente}: email guardado en la ficha`); })
+        .catch(() => {});
+    }
     const subtotalBrutoIn = Number(req.body.subtotalBruto || 0);
     const descuentoPctIn = Number(req.body.descuentoPct || 0);
     const descuentoImporteIn = Number(req.body.descuentoImporte || 0);
@@ -1742,7 +1754,8 @@ async function facturarCore(body, extra = {}) {
         descuentoPctIn,
         descuentoImporteIn,
         totalFinalIn,
-        emailAEnviar
+        emailAEnviar,
+        copiaOculta
       });
     } catch (emailErr) {
       emailResult = { sent: false, error: emailErr?.message || "Error inesperado" };
@@ -4856,9 +4869,10 @@ async function procesarExtractoEnBackground(jobId, { transferencias, todasTransf
         cbteTipo: tipoFactura
       });
 
-      let pdfPublicUrl = "";
+      let pdfPublicUrl = "", pdfMail = null;
       try {
         const pdfBuffer = await crearPdfLocal(htmlPDF, `FA${infoTipoCbte(tipoFactura).letra}_${pad(pv, 5)}-${pad(nro, 8)}`);
+        pdfMail = pdfBuffer;
         pdfPublicUrl = await savePublicPdf(pdfBuffer, `FA${infoTipoCbte(tipoFactura).letra}_${pad(pv, 5)}-${pad(nro, 8)}`);
         console.log(`✅ [PDF] Extracto ${pad(pv,5)}-${pad(nro,8)}: ${pdfBuffer.length} bytes`);
       } catch (pdfErr) {
@@ -4885,10 +4899,37 @@ async function procesarExtractoEnBackground(jobId, { transferencias, todasTransf
           .then(() => {}).catch(e => console.warn("⚠️ [Pendiente] update completo:", e?.message));
       }
 
+      /* 18/12/2026: si el CUIT tiene email en la ficha única, la factura le llega sola al cliente (con copia oculta a la casilla
+         propia la primera semana). Nunca frena el extracto: la factura ya tiene CAE y quedó guardada. */
+      let mailCliente = { a: "", estado: "" };
+      try {
+        if (EmailCliente.extractoMailActivo()) {
+          const ems = await EmailCliente.emailsPorCuit(supabase, cuitCliente);
+          if (ems.length && pdfMail?.length && pdfPublicUrl) {
+            const r = await enviarEmailFactura({
+              mailParts: [{ parte: 1, totalPartes: 1, pv, nro, cae: afipResult.CAE, total: impTotal, pdfUrl: pdfPublicUrl, comprobante }],
+              mailAttachments: [{ filename: nombreArchivoComprobante(comprobante, rec.nombre), content: pdfMail, contentType: "application/pdf" }],
+              rec, cuitCliente, domicilioRemitoIn: "", condicionVenta,
+              subtotalBrutoIn: 0, descuentoPctIn: 0, descuentoImporteIn: 0, totalFinalIn: 0,
+              emailAEnviar: ems.join(", "),
+              copiaOculta: EmailCliente.copiaOcultaActiva() ? DEFAULT_EMAIL : ""
+            });
+            mailCliente = { a: ems.join(", "), estado: r.sent ? "enviado" : "falló: " + r.error };
+            await new Promise(r2 => setTimeout(r2, 600));   // Resend: no más de 2 envíos por segundo
+          } else if (ems.length) {
+            mailCliente = { a: ems.join(", "), estado: "sin PDF: no se mandó" };
+          }
+        }
+      } catch (mErr) {
+        mailCliente.estado = "falló: " + (mErr?.message || mErr);
+        console.warn(`⚠️ [Extracto] Mail al cliente ${cuitCliente}: ${mailCliente.estado}`);
+      }
+
       job.totalFacturado = round2(job.totalFacturado + impTotal);
       job.resultados.push({
         ok: true, nombre: rec.nombre, cuit: cuitCliente,
-        comprobante, cae: afipResult.CAE, total: impTotal, pdfUrl: pdfPublicUrl
+        comprobante, cae: afipResult.CAE, total: impTotal, pdfUrl: pdfPublicUrl,
+        ...(mailCliente.a ? { emailCliente: mailCliente.a, emailClienteEstado: mailCliente.estado } : {})
       });
       job.progreso++;
       if (fechaFact > maxFechaUsada) maxFechaUsada = fechaFact; // mantener piso para próxima
