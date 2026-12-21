@@ -59,6 +59,7 @@ function armar({ fallar10016 = 0, emailFalla = false, sinEmailFicha = false } = 
     pdf: async (html, nombre) => ({ buffer: Buffer.from(html), url: "https://pdf/" + nombre + ".pdf" }),
     destino: async ({ tipeado, cuit, defecto }) => { const base = sinEmailFicha ? [] : ["cliente@ejemplo.com", "contador@ejemplo.com"]; const lista = tipeado ? [tipeado] : base.length ? base : [defecto]; return { lista, copiaOculta: !tipeado && base.length ? "distribuidoramercadolimpio@gmail.com" : "" }; },
     enviarEmail: async m => { if (emailFalla) throw new Error("Resend caído"); emails.push(m); },
+    marcarAnulada: async (orig, nc, cae) => { await sb.from("facturas").update({ email_error: "ANULADA POR " + nc + " | CAE " + cae }).eq("comprobante", orig); },
     estadoEmail: async (c, estado, err, a) => { await sb.from("facturas").update({ email_status: estado, email_error: err || "", email_to: a || "" }).eq("comprobante", c); },
     nombreArchivo: (c, n) => c + ".pdf",
     defaultEmail: "distribuidoramercadolimpio@gmail.com", cuitEmisor: 30711514179, nombreVisible: "Mercado Limpio", hoy: () => "2026-12-21",
@@ -154,6 +155,33 @@ function armar({ fallar10016 = 0, emailFalla = false, sinEmailFicha = false } = 
     X.llamar("POST", "/nc-remito", { body: { remito: "QR-2026-000009", importe: 100, op: "caja|desc|dup" } }),
     X.llamar("POST", "/nc-remito", { body: { remito: "QR-2026-000009", importe: 100, op: "caja|desc|dup" } })]);
   assert([a1.status, a2.status].sort().join() === "200,409" && X.arca.vouchers.length === 1, "uno emite, el otro recibe 409 en curso; una sola nota", [a1.json, a2.json]);
+
+  console.log("\n10 · Anular solo en ARCA para refacturar a otro CUIT (22/12/2026)");
+  X = armar(); X.factura("QR-2026-000078", { comprobante: "FA-A-00005-00000283", nro_factura: 283, total: 482474 });
+  r = await X.llamar("POST", "/nc-remito", { body: { remito: "QR-2026-000078", importe: 1000, op: "caja|desc|p78", motivo: "Roto" } });
+  assert(r.status === 200 && r.json.restante === 481474, "antes: una nota parcial de $1.000 (queda $481.474)", r.json);
+  r = await X.llamar("POST", "/nc-remito", { body: { remito: "QR-2026-000078", anular: true, op: "caja|anula|78|1", motivo: "Cambio de CUIT de facturación" } });
+  assert(r.status === 200 && r.json.anulada === "FA-A-00005-00000283" && r.json.notaCredito.total === 481474 && r.json.notaCredito.anulacion === true && r.json.facturaMarcada === true, "anular: NC por TODO lo que restaba ($481.474), sin importe pedido", r.json);
+  assert(X.arca.vouchers[1].ImpTotal === 481474 && X.arca.vouchers[1].CbtesAsoc[0].Nro === 283, "el voucher va por el restante y asociado a la factura 283", X.arca.vouchers[1]);
+  assert(/^ANULADA POR NC-A-00005-00000102/.test(X.sb.facturas.find(f => f.comprobante === "FA-A-00005-00000283").email_error), "la factura original queda marcada ANULADA POR la nota", X.sb.facturas[0].email_error);
+  assert(/Anulamos la <strong>factura FA-A-00005-00000283/.test(X.emails[1].html) && /le emitiremos la factura correspondiente/.test(X.emails[1].html) && /^Anulación de la factura FA-A-00005-00000283/.test(X.emails[1].subject), "el email dice que la factura se anuló y que sale una nueva (no «queda a su favor»)", X.emails[1] && X.emails[1].subject);
+  assert(!/queda a su favor/.test(X.emails[1].html), "…y no dice que el importe queda a favor");
+  assert(X.pdfs[1].condicionVenta.startsWith("Anulación de la factura FA-A-00005-00000283") && X.pdfs[1].items[0].descripcion.startsWith("Anulación de la factura FA-A-00005-00000283 · Cambio de CUIT"), "el PDF dice «Anulación de la factura …» con el motivo", X.pdfs[1].items);
+  let e78 = await X.llamar("GET", "/nc-remito/:remito", { params: { remito: "QR-2026-000078" } });
+  assert(e78.json.facturas.length === 0 && e78.json.anuladas.length === 1 && e78.json.anuladas[0].comprobante === "FA-A-00005-00000283" && e78.json.notas.length === 2 && e78.json.restante === 0, "estado: sin factura vigente, la anulada aparte, las 2 notas listadas, restante 0", { f: e78.json.facturas.length, a: e78.json.anuladas.length, n: e78.json.notas.length, r: e78.json.restante });
+  assert(e78.json.notas.find(n => n.anulacion && n.ncInterna === ""), "la nota de anulación no tiene nota interna");
+  r = await X.llamar("POST", "/nc-remito", { body: { remito: "QR-2026-000078", anular: true, op: "caja|anula|78|1" } });
+  assert(r.status === 200 && r.json.yaEmitida && r.json.anulada === "FA-A-00005-00000283" && X.arca.vouchers.length === 2, "repetir la misma op de anulación: devuelve la nota, no emite otra", r.json);
+  r = await X.llamar("POST", "/nc-remito", { body: { remito: "QR-2026-000078", anular: true, op: "caja|anula|78|2" } });
+  assert(r.status === 404 && r.json.sinFactura && r.json.anuladas[0] === "FA-A-00005-00000283" && /está anulada/.test(r.json.message), "anular de nuevo con otra op: 404 «no tiene factura vigente (la … está anulada)»", r.json);
+  /* Refacturada a otro CUIT: la factura nueva arranca entera, las notas viejas no le restan. */
+  X.sb.facturas.push({ comprobante: "FA-A-00005-00000290", cbte_tipo: 1, nro_factura: 290, punto_venta: 5, cae: "7290", cuit_cliente: "30999999995", nombre_cliente: "OTRO CUIT SA", total: 482474, remito_ref: "QR-2026-000078", origen: "caja", email_status: "sent", condicion_venta: "Cuenta Corriente" });
+  e78 = await X.llamar("GET", "/nc-remito/:remito", { params: { remito: "QR-2026-000078" } });
+  assert(e78.json.facturas.length === 1 && e78.json.facturas[0].comprobante === "FA-A-00005-00000290" && e78.json.restante === 482474, "refacturado a otro CUIT: la nueva es la vigente y el restante es el total entero", { r: e78.json.restante });
+  r = await X.llamar("POST", "/nc-remito", { body: { remito: "QR-2026-000078", importe: 500, op: "caja|desc|p78b" } });
+  assert(r.status === 200 && r.json.factura.comprobante === "FA-A-00005-00000290" && X.arca.vouchers[2].DocNro === 30999999995, "una NC parcial posterior va contra la factura nueva y al CUIT nuevo", r.json);
+  r = await X.llamar("POST", "/nc-remito", { body: { remito: "QR-2026-000078", anular: true, comprobante: "FA-A-00005-00000283", op: "caja|anula|78|3" } });
+  assert(r.status === 404 && /no es una factura vigente/.test(r.json.message), "anular nombrando la factura ya anulada: 404", r.json);
 
   console.log("\n9 · Utilidades");
   assert(partesOrigen(origenDe("QR-1", "caja|desc|x", "NC-1")).ncInterna === "NC-1" && partesOrigen(origenDe("QR-1", "caja|desc|x", "")).ncInterna === "" && partesOrigen("caja") === null, "origenDe / partesOrigen");

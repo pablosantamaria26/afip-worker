@@ -115,6 +115,20 @@ function appFalsa() {
   assert(r.json.yaFacturado === true && r.json.facturas[0].comprobante === "FA-00005-00001001" && emisiones === 1, "volver a pedir el mismo remito devuelve la factura existente SIN emitir");
   fr = await llamar("GET", "/facturas-remitos", { query: { remitos: "QR-2026-000024,QR-2026-000099" } });
   assert(fr.json.facturas["QR-2026-000024"].length === 1 && !fr.json.facturas["QR-2026-000099"], "consulta en lote: solo el facturado trae factura");
+  /* 22/12/2026 — factura anulada (NC total desde FacturacionML o desde la Caja): deja de ser la factura del remito. */
+  sb.facturas[0].email_error = "ANULADA POR NC-00005-00000050 | CAE 7050";
+  fr = await llamar("GET", "/facturas-remitos", { query: { remitos: "QR-2026-000024" } });
+  assert(!(fr.json.facturas["QR-2026-000024"] || []).length && fr.json.anuladas["QR-2026-000024"].length === 1 && fr.json.anuladas["QR-2026-000024"][0].anulada === true, "anulada: no viene como factura del remito, viene aparte en «anuladas»", fr.json);
+  fr = await llamar("GET", "/factura-remito/:remito", { params: { remito: "QR-2026-000024" } });
+  assert(fr.json.facturas.length === 0 && fr.json.anuladas.length === 1 && !fr.json.bloqueo, "/factura-remito: sin factura vigente, la anulada aparte, sin bloqueo", fr.json);
+  r = await llamar("POST", "/facturar-remito", { body: { ...cuerpo, cuitCliente: "30999999995" } });
+  assert(!r.json.yaFacturado && r.json.jobId, "se puede volver a facturar el mismo remito (a otro CUIT)", r.json);
+  await espera(600);
+  est = await llamar("GET", "/estado-facturacion/:jobId", { params: { jobId: r.json.jobId } });
+  assert(est.json.estado === "terminado" && emisiones === 2 && sb.facturas.filter(f => f.remito_ref === "QR-2026-000024").length === 2, "la refacturación termina: 2 facturas del remito (una anulada, una vigente)", est.json);
+  fr = await llamar("GET", "/facturas-remitos", { query: { remitos: "QR-2026-000024" } });
+  assert(fr.json.facturas["QR-2026-000024"].length === 1 && fr.json.facturas["QR-2026-000024"][0].comprobante !== "FA-00005-00001001", "ahora la vigente es la nueva", fr.json.facturas);
+  sb.facturas[0].email_error = "";
 
   fallarProxima = true;
   r = await llamar("POST", "/facturar-remito", { body: { ...cuerpo, remito: "QR-2026-000025", emailCliente: "" } });
@@ -125,7 +139,7 @@ function appFalsa() {
   await espera(400);
   est = await llamar("GET", "/estado-facturacion/:jobId", { params: { jobId: r.json.jobId } });
   assert(est.json.estado === "terminado" && est.json.resultado.emailEnviado === false, "el reintento emite y, sin email, la factura sale igual con «email no enviado»");
-  assert(sb.facturas.length === 2, "en total dos facturas (una por remito), ninguna duplicada");
+  assert(sb.facturas.length === 3 && new Set(sb.facturas.map(f => f.comprobante)).size === 3, "en total tres facturas (dos del remito 24: la anulada y la refacturada; una del 25), ninguna duplicada");
 
   const mod = montarFacturarRemito(appFalsa().app, { facturarCore, supabase: () => sb, bucket: () => "b" });
   const { llamar: l2 } = (() => { const a = appFalsa(); montarFacturarRemito(a.app, { facturarCore, supabase: () => sb, bucket: () => "b" }); return a; })();

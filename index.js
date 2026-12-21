@@ -64,7 +64,7 @@ const app = express();
 app.use(express.json({ limit: "50mb" }));
 app.use(cors());
 
-const APP_VERSION = "2026-12-NC-ARCA-CAJA";
+const APP_VERSION = "2026-12-REFACTURAR-REMITO";
 const DEBUG = String(process.env.DEBUG || "0") === "1";
 
 const CUIT_DISTRIBUIDORA = Number(process.env.CUIT_DISTRIBUIDORA);
@@ -1848,6 +1848,7 @@ montarNcRemito(app, {
     if (error) throw new Error("Resend error: " + (error.message || JSON.stringify(error)));
   },
   estadoEmail: (comprobante, estado, err, a) => actualizarEstadoEmail(comprobante, estado, err, a),
+  marcarAnulada: (original, nc, cae) => marcarComprobanteComoAnulado(original, nc, cae),
   nombreArchivo: nombreArchivoComprobante,
   defaultEmail: DEFAULT_EMAIL, cuitEmisor: CUIT_DISTRIBUIDORA, nombreVisible: EMISOR.nombreVisible,
 });
