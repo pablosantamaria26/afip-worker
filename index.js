@@ -64,7 +64,7 @@ const app = express();
 app.use(express.json({ limit: "50mb" }));
 app.use(cors());
 
-const APP_VERSION = "2026-12-REFACTURAR-REMITO";
+const APP_VERSION = "2026-12-REFACTURAR-REMITO-2";
 const DEBUG = String(process.env.DEBUG || "0") === "1";
 
 const CUIT_DISTRIBUIDORA = Number(process.env.CUIT_DISTRIBUIDORA);
@@ -2397,7 +2397,9 @@ async function facturaRemitoExistente(remitoRef, { cuitCliente = "", total = 0 }
     .select("comprobante, nro_factura, punto_venta, cae, cbte_tipo, total, pdf_url, fecha, email_to, email_status, email_error")
     .eq("remito_ref", String(remitoRef)).order("nro_factura", { ascending: true });
   if (error) throw new Error("No se pudo consultar si el remito ya estaba facturado: " + (error.message || error));
-  out.facturas = (data || []).map(f => ({ comprobante: f.comprobante, nroFactura: f.nro_factura, puntoVenta: f.punto_venta, cae: f.cae, cbteTipo: f.cbte_tipo,
+  /* 21/12/2026 — una factura ANULADA (email_error «ANULADA POR …») no cuenta: el remito se puede volver a facturar (a otro CUIT). Caso real
+     QR-2026-000078: la Caja pidió refacturar y este control devolvía la 283 anulada como «ya estaba facturado». */
+  out.facturas = (data || []).filter(f => !/^ANULADA POR /i.test(String(f.email_error || ""))).map(f => ({ comprobante: f.comprobante, nroFactura: f.nro_factura, puntoVenta: f.punto_venta, cae: f.cae, cbteTipo: f.cbte_tipo,
     total: Number(f.total), pdfUrl: f.pdf_url || "", fecha: f.fecha, emailTo: f.email_to || "", emailStatus: f.email_status || "", emailError: f.email_error || "" }));
   if (!out.facturas.length && cuitCliente && total > 0) {
     const hoy = new Date();
