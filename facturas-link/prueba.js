@@ -57,7 +57,7 @@ llamadas.length = 0; r = await pedir("/f/..%2F..%2Fetc"); t("nombre inválido �
 r = await pedir("/f/" + NOMBRE, "POST"); t("POST → 405", r.status === 405);
 r = await pedir("/"); t("/ → portada 200", r.status === 200 && /Acá llegan las facturas/.test(await r.text()));
 r = await pedir("/og.jpg"); const bytes = new Uint8Array(await r.arrayBuffer());
-t("/og.jpg es un JPEG real con caché larga", r.headers.get("Content-Type") === "image/jpeg" && bytes[0] === 0xff && bytes[1] === 0xd8 && bytes.length > 20000 && /immutable/.test(r.headers.get("Cache-Control")), bytes.length);
+t("/og.jpg es un JPEG real con caché larga y Content-Length (WhatsApp)", r.headers.get("Content-Type") === "image/jpeg" && r.headers.get("Content-Length") === String(bytes.length) && bytes[0] === 0xff && bytes[1] === 0xd8 && bytes.length > 20000 && /immutable/.test(r.headers.get("Cache-Control")), bytes.length);
 r = await pedir("/logo.png"); t("/logo.png es PNG", r.headers.get("Content-Type") === "image/png" && (await r.arrayBuffer()).byteLength > 10000);
 r = await pedir("/favicon.ico"); t("/favicon.ico sirve el PNG", r.headers.get("Content-Type") === "image/png");
 r = await pedir("/robots.txt"); t("robots.txt no deja indexar /f/", /Disallow: \/f\//.test(await r.text()));

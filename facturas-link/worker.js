@@ -226,7 +226,8 @@ export async function buscarFactura(env, nombre, fetchFn = fetch) {
 }
 
 const b64 = s => Uint8Array.from(atob(s), c => c.charCodeAt(0));
-const imagen = (b, tipo) => new Response(b64(b), { headers: { "Content-Type": tipo, "Cache-Control": "public, max-age=604800, immutable" } });
+// Content-Length explícito: el rastreador de WhatsApp lo necesita para decidir si muestra la imagen grande (sin él cae a la miniatura chica recortada).
+const imagen = (b, tipo) => { const bytes = b64(b); return new Response(bytes, { headers: { "Content-Type": tipo, "Content-Length": String(bytes.byteLength), "Cache-Control": "public, max-age=604800, immutable" } }); };
 const html = (s, status = 200, cache = "public, max-age=300") => new Response(s, { status, headers: { "Content-Type": "text/html; charset=utf-8", "Cache-Control": cache, "X-Content-Type-Options": "nosniff", "Referrer-Policy": "no-referrer" } });
 
 export async function atender(req, env, fetchFn = fetch) {
