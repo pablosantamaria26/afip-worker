@@ -45,7 +45,8 @@ async function crearPdfLocal(html, _fileName) {
 const { createClient } = require("@supabase/supabase-js");
 const { armarItemsMayoristas } = require("./lib/items-extracto");
 const { leerRemitoFoto, MIMES_OK: MIMES_FOTO_OK } = require("./lib/remito-foto");
-const EmailCliente = require("./lib/email-cliente");   // 18/12/2026: email único del cliente (ficha de Queruclor, migración 080)
+const EmailCliente = require("./lib/email-cliente");
+const { montarNcRemito } = require("./lib/nc-remito");   // 18/12/2026: email único del cliente (ficha de Queruclor, migración 080)
 
 const SUPABASE_URL = process.env.SUPABASE_URL || "";
 const SUPABASE_KEY = process.env.SUPABASE_KEY || "";
@@ -63,7 +64,7 @@ const app = express();
 app.use(express.json({ limit: "50mb" }));
 app.use(cors());
 
-const APP_VERSION = "2026-12-EMAIL-UNICO-CLIENTE";
+const APP_VERSION = "2026-12-NC-ARCA-CAJA";
 const DEBUG = String(process.env.DEBUG || "0") === "1";
 
 const CUIT_DISTRIBUIDORA = Number(process.env.CUIT_DISTRIBUIDORA);
@@ -1817,6 +1818,40 @@ montarFacturarRemito(app, { facturarCore, supabase: () => supabase, bucket: () =
     return info ? { existe: true, docNro: String(info.DocNro || ""), total: Number(info.ImpTotal || 0), cae: String(info.CodAutorizacion || info.CAE || "") } : { existe: false };
   } });
 
+/* 21/12/2026 — Nota de crédito en ARCA desde la Caja (lib/nc-remito.js): total o parcial, asociada a la factura del remito, con
+   el detalle de artículos en el PDF y email al cliente (emails de la ficha por CUIT, copia oculta mientras dure EXTRACTO_COPIA_HASTA). */
+montarNcRemito(app, {
+  supabase: () => supabase,
+  padron: cuit => getReceptorDesdePadron(cuit),
+  ncTipoDe: inferNcTipoFromOriginal,
+  condIvaNC: condicionIvaParaNC,
+  condIvaTexto: id => CONDICION_IVA_TXT[id] || CONDICION_IVA_TXT[1],
+  ptoVenta: () => getPtoVentaSeguro(),
+  ultimoNro: (pv, tipo) => afip.ElectronicBilling.getLastVoucher(pv, tipo),
+  crearVoucher: vd => afip.ElectronicBilling.createVoucher(vd),
+  labelDe: buildComprobanteLabelByTipo,
+  guardar: async p => { await guardarComprobanteGeneralEnDB(p); return { origen: p.origen }; },
+  guardarPdfUrl: async (comprobante, url) => { if (supabase) await supabase.from("facturas").update({ pdf_url: url }).eq("comprobante", comprobante); },
+  htmlNC: async p => {
+    const qrDataUrl = await QRCode.toDataURL(`https://www.arca.gob.ar/fe/qr/?p=${Buffer.from(JSON.stringify(p.qrPayload)).toString("base64")}`, { margin: 2, width: 360 });
+    return buildNotaCreditoHtml({ emisor: EMISOR, receptor: p.receptor, fechaISO: p.fechaISO, pv: p.pv, nro: p.nro, cae: p.cae, caeVtoISO: p.caeVtoISO, qrDataUrl,
+      total: p.total, originalComprobante: p.originalComprobante, originalCae: p.originalCae, motivo: p.motivo, cbteTipo: p.cbteTipo, items: p.items, condicionVenta: p.condicionVenta });
+  },
+  pdf: async (html, nombre) => { const buffer = await crearPdfLocal(html, nombre); const url = await savePublicPdf(buffer, nombre); return { buffer, url }; },
+  destino: ({ tipeado, cuit, defecto }) => Promise.resolve(tipeado ? [] : EmailCliente.emailsPorCuit(supabase, cuit)).then(base => {
+    const d = EmailCliente.destinoFactura({ tipeado, base, defecto });
+    return { lista: EmailCliente.listaDestinos(d.emailAEnviar), copiaOculta: d.fuente === "ficha" && EmailCliente.copiaOcultaActiva() ? DEFAULT_EMAIL : "" };
+  }),
+  enviarEmail: async ({ to, bcc, subject, html, attachments }) => {
+    if (!resendClient) throw new Error("Resend no configurado — revisar RESEND_API_KEY en variables de entorno");
+    const { error } = await resendClient.emails.send({ from: FROM_CLIENTE, to, ...(bcc ? { bcc } : {}), reply_to: REPLY_CLIENTE, subject, html, attachments });
+    if (error) throw new Error("Resend error: " + (error.message || JSON.stringify(error)));
+  },
+  estadoEmail: (comprobante, estado, err, a) => actualizarEstadoEmail(comprobante, estado, err, a),
+  nombreArchivo: nombreArchivoComprobante,
+  defaultEmail: DEFAULT_EMAIL, cuitEmisor: CUIT_DISTRIBUIDORA, nombreVisible: EMISOR.nombreVisible,
+});
+
 // ── POST /regenerar-pdf ─────────────────────────────────────────
 // Regenera el PDF de una factura que quedó sin PDF (ej: límite de plan SDK).
 // Body: { comprobante: "M-00005-00000217" }  (o nro_factura + punto_venta)
@@ -3105,7 +3140,9 @@ async function guardarComprobanteGeneralEnDB({
   emailStatus = "pending",
   emailError = "",
   referenciaBancaria = "",
-  fechaTransferenciaBanco = ""
+  fechaTransferenciaBanco = "",
+  origen = "",            // 21/12/2026: NC desde la Caja (caja-nc~remito~op~nc interna)
+  remitoRef = ""
 }) {
   const registro = {
     timestamp: new Date().toISOString(),
@@ -3128,7 +3165,9 @@ async function guardarComprobanteGeneralEnDB({
     email_error: String(emailError || ""),
     items: JSON.stringify(Array.isArray(items) ? items : []),
     ...(referenciaBancaria    ? { referencia_bancaria:      String(referenciaBancaria) }    : {}),
-    ...(fechaTransferenciaBanco ? { fecha_transferencia_banco: String(fechaTransferenciaBanco) } : {})
+    ...(fechaTransferenciaBanco ? { fecha_transferencia_banco: String(fechaTransferenciaBanco) } : {}),
+    ...(origen    ? { origen: String(origen) }         : {}),
+    ...(remitoRef ? { remito_ref: String(remitoRef) }  : {})
   };
 
   if (supabase) {
@@ -3182,7 +3221,9 @@ function buildNotaCreditoHtml({
   originalComprobante,
   originalCae,
   motivo,
-  cbteTipo = NC_TIPO_MAP[CBTE_TIPO_REAL]
+  cbteTipo = NC_TIPO_MAP[CBTE_TIPO_REAL],
+  items = null,            // 21/12/2026: renglones reales (NC parcial desde la Caja); sin ellos, el renglón «Anulación de …» de siempre
+  condicionVenta = ""
 }) {
   const tipoInfo = infoTipoCbte(cbteTipo);
   const condIdRec = CONDICION_IVA_ID_POR_TXT[receptor?.condicionIVA];
@@ -3199,11 +3240,11 @@ function buildNotaCreditoHtml({
       cuit: receptor?.cuit || "",
       nombre: receptor?.nombre || "",
       condicionIVA: receptor?.condicionIVA || "",
-      condicionVenta: "Anulación mediante nota de crédito",
+      condicionVenta: condicionVenta || "Anulación mediante nota de crédito",
       domicilios: [{ etiqueta: "Domicilio", valor: String(receptor?.domicilioAfip || receptor?.domicilioRemito || "Domicilio no informado") }],
     },
     asociado: { comprobante: originalComprobante || "", cae: originalCae || "", motivo: motivo || "Anulación por error / duplicación" },
-    items: [{
+    items: Array.isArray(items) && items.length ? items : [{
       descripcion: `Anulación de ${originalComprobante || "comprobante"}`,
       cantidad: 1, precioNeto: neto, subtotalNeto: neto, precioConIva: totalNum, subtotalConIva: totalNum,
     }],
