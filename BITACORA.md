@@ -1123,3 +1123,11 @@ navegador 17/17, estado de cuenta 23/23.
 - Se resolvió disparando el deploy de nuevo a mano. A las 14:22 respondían los dos con la versión nueva, y el padrón también.
 - Con el mismo cambio se publicó en Queruclor: 080 en Supabase, Gestor `cool-hat-bdcf` (versión f3407db1) + pantalla (SW v13) y App de Pedidos v96.
 - **Falta:** ver el primer mail real del extracto, que llega con copia oculta a la casilla propia.
+
+## 27. Remito PDF: renglón de 2 cifras × unitario de 5 cifras se perdía — 22/12/2026 (PUBLICADO el mismo día)
+
+**Caso:** remito 0001-77992139 de Supermercado Alem ($775.887,53). La app decía «No coincide subtotal de ítems vs subtotal del remito. Ítems=$641.212,18». La diferencia era exactamente el renglón «12 Make contenedor vidrio rect.1520ml 11.222,95 → 134.675,35».
+
+**Causa:** pdf-parse entrega el renglón con cantidad, unitario e importe pegados: `1211.222,95134.675,35`. El buscador de importes (`MONEY_RX`) arranca en «211.222,95» y deja el «1» del 12 afuera; ningún reparto cantidad × unitario cerraba y `extractItemsSmartRegex` descartaba el renglón. Solo pasa con cantidad de 2+ cifras y unitario ≥ $10.000 (antes no se daba: eran pocos los artículos de más de $10.000).
+
+**Arreglo (`index.js`, `extractItemsSmartRegex`):** si ningún reparto cierra, se vuelven a pegar las cifras sueltas que quedaron antes del primer importe (`1` + `211.222,95`) y se reparte de nuevo con `splitQtyUnitFromMoneyToken` → 12 × 11.222,95. Con el remito real: 15 renglones, suma $775.887,53 exacta. Pruebas `probar-facturar-remito.js` 46/46 y `probar-items-mezcla.js` 11/11. Versión `2026-12-REMITO-CIFRAS-PEGADAS`.

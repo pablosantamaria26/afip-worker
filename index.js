@@ -64,7 +64,7 @@ const app = express();
 app.use(express.json({ limit: "50mb" }));
 app.use(cors());
 
-const APP_VERSION = "2026-12-REFACTURAR-REMITO-2";
+const APP_VERSION = "2026-12-REMITO-CIFRAS-PEGADAS";
 const DEBUG = String(process.env.DEBUG || "0") === "1";
 
 const CUIT_DISTRIBUIDORA = Number(process.env.CUIT_DISTRIBUIDORA);
@@ -704,6 +704,13 @@ function extractItemsSmartRegex(texto) {
       }
     }
     if (!qty || !unit) { const split = splitQtyUnitFromMoneyToken(moneyTokens[0], subtotal); if (split) { qty = split.qty; unit = split.unit; } }
+    if (!qty || !unit) {
+      // 22/12/2026: «1211.222,95134.675,35» (12 × 11.222,95): el buscador de importes arranca en «211.222,95» y deja el «1» afuera.
+      // Se vuelven a pegar las cifras sueltas que quedaron antes del primer importe y se reparte de nuevo cantidad × unitario.
+      const idx0 = ln.indexOf(moneyTokens[0]);
+      const pref = idx0 > 0 ? (ln.slice(0, idx0).match(/(\d{1,4})$/) || [])[1] : "";
+      if (pref) { const split = splitQtyUnitFromMoneyToken(pref + moneyTokens[0], subtotal); if (split) { qty = split.qty; unit = split.unit; } }
+    }
     if (!qty || !unit) {
       for (let j = 0; j < moneyTokens.length - 1 && (!qty || !unit); j++) {
         const u = parseMoneyArToNumber(moneyTokens[j]);
