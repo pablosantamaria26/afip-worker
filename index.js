@@ -64,7 +64,7 @@ const app = express();
 app.use(express.json({ limit: "50mb" }));
 app.use(cors());
 
-const APP_VERSION = "2026-12-REMITO-CIFRAS-PEGADAS-2";
+const APP_VERSION = "2026-12-EMAILS-FALLIDOS";
 const DEBUG = String(process.env.DEBUG || "0") === "1";
 
 const CUIT_DISTRIBUIDORA = Number(process.env.CUIT_DISTRIBUIDORA);
@@ -2562,6 +2562,44 @@ async function leerFacturasDelMes(anio, mes) {
     .filter(f => f && f.anio === anio && f.mes === mes);
 }
 
+// Una factura tal como la ven la app y la PWA (lo usan /admin/facturas-mes y /admin/emails-fallidos)
+function facturaParaApp(f) {
+  const puntoVenta = Number(f.puntoVenta || f.punto_venta || 0);
+  const nroFactura = Number(f.nroFactura || f.nro_factura || 0);
+  const cbteTipo = Number(f.cbteTipo || f.cbte_tipo || inferCbteTipoFromComprobante(f.comprobante || "") || 0);
+
+  const comprobante =
+    f.comprobante ||
+    buildComprobanteLabelByTipo(cbteTipo || CBTE_TIPO_REAL, puntoVenta, nroFactura);
+
+  const tipoCbte =
+    String(comprobante).startsWith("NC-") || cbteTipo === 3 || cbteTipo === 8 || cbteTipo === 13 || cbteTipo === 53
+      ? "NC"
+      : "FA";
+
+  const emailError = String(f.email_error || "");
+  const anulado =
+    /ANULADA POR/i.test(emailError) ||
+    Boolean(f.anulado);
+
+  return {
+    fecha: f.fecha || "",
+    comprobante,
+    tipoCbte,
+    puntoVenta,
+    nroFactura,
+    nro: nroFactura,
+    cae: String(f.cae || ""),
+    cuit: String(f.cuitCliente || f.cuit_cliente || ""),
+    nombre: String(f.nombreCliente || f.nombre_cliente || ""),
+    total: Number(f.total || 0),
+    pdfUrl: String(f.pdfUrl || f.pdf_url || ""),
+    emailTo: String(f.email_to || ""),
+    emailStatus: String(f.email_status || ""),
+    anulado
+  };
+}
+
 // ================================================================
 // ✅ API RESUMEN MES PARA APP / PWA
 // ================================================================
@@ -2579,42 +2617,7 @@ app.get("/admin/facturas-mes", async (req, res) => {
 
     const facturasRaw = await leerFacturasDelMes(anio, mes);
 
-    const facturas = (Array.isArray(facturasRaw) ? facturasRaw : []).map(f => {
-      const puntoVenta = Number(f.puntoVenta || f.punto_venta || 0);
-      const nroFactura = Number(f.nroFactura || f.nro_factura || 0);
-      const cbteTipo = Number(f.cbteTipo || f.cbte_tipo || inferCbteTipoFromComprobante(f.comprobante || "") || 0);
-
-      const comprobante =
-        f.comprobante ||
-        buildComprobanteLabelByTipo(cbteTipo || CBTE_TIPO_REAL, puntoVenta, nroFactura);
-
-      const tipoCbte =
-        String(comprobante).startsWith("NC-") || cbteTipo === 3 || cbteTipo === 8 || cbteTipo === 13 || cbteTipo === 53
-          ? "NC"
-          : "FA";
-
-      const emailError = String(f.email_error || "");
-      const anulado =
-        /ANULADA POR/i.test(emailError) ||
-        Boolean(f.anulado);
-
-      return {
-        fecha: f.fecha || "",
-        comprobante,
-        tipoCbte,
-        puntoVenta,
-        nroFactura,
-        nro: nroFactura,
-        cae: String(f.cae || ""),
-        cuit: String(f.cuitCliente || f.cuit_cliente || ""),
-        nombre: String(f.nombreCliente || f.nombre_cliente || ""),
-        total: Number(f.total || 0),
-        pdfUrl: String(f.pdfUrl || f.pdf_url || ""),
-        emailTo: String(f.email_to || ""),
-        emailStatus: String(f.email_status || ""),
-        anulado
-      };
-    });
+    const facturas = (Array.isArray(facturasRaw) ? facturasRaw : []).map(facturaParaApp);
 
     const total = round2(facturas.reduce((acc, f) => acc + Number(f.total || 0), 0));
 
@@ -2634,6 +2637,51 @@ app.get("/admin/facturas-mes", async (req, res) => {
     });
   }
 });
+
+// ================================================================
+// Facturas autorizadas cuyo email falló (centro de Pendientes de la PWA)
+// 22/12/2026: UNA consulta liviana (solo email_status=failed de los dos meses) en vez de traer
+// los dos meses enteros con /admin/facturas-mes. Si falla, devuelve error: la app conserva lo que tenía.
+// ================================================================
+app.get("/admin/emails-fallidos", async (req, res) => {
+  try {
+    const anio = Number(req.query.anio);
+    const mes = Number(req.query.mes);
+    if (!anio || !mes || mes < 1 || mes > 12) {
+      return res.status(400).json({ ok: false, message: "Parámetros inválidos. Debés enviar anio y mes." });
+    }
+    const anioAnt = mes === 1 ? anio - 1 : anio;
+    const mesAnt = mes === 1 ? 12 : mes - 1;
+    if (!supabase) return res.status(503).json({ ok: false, message: "Base no disponible" });
+
+    const { data, error } = await supabase
+      .from("facturas")
+      .select("*")
+      .eq("email_status", "failed")
+      .or(`and(anio.eq.${anio},mes.eq.${mes}),and(anio.eq.${anioAnt},mes.eq.${mesAnt})`)
+      .order("fecha", { ascending: true });
+    if (error) throw error;
+
+    const facturas = emailsFallidosParaApp(data, anio, mes);
+    return res.json({ ok: true, anio, mes, cantidad: facturas.length, facturas });
+  } catch (err) {
+    console.error("❌ [/admin/emails-fallidos]", err?.message || err);
+    return res.status(500).json({ ok: false, message: err?.message || "Error al leer emails fallidos" });
+  }
+});
+
+// Mismo criterio y mismo orden que usaba la PWA con /admin/facturas-mes: primero el mes actual, después el anterior;
+// solo facturas (no NC), no anuladas, con email fallido.
+function emailsFallidosParaApp(filas, anio, mes) {
+  const lista = (Array.isArray(filas) ? filas : []).map(f => ({ ...f, nroFactura: f.nro_factura, puntoVenta: f.punto_venta,
+    cuitCliente: f.cuit_cliente, nombreCliente: f.nombre_cliente, pdfUrl: f.pdf_url }));
+  const delMes = (a, m) => lista.filter(f => Number(f.anio) === a && Number(f.mes) === m).map(facturaParaApp)
+    .filter(f => f.emailStatus === "failed" && !f.anulado && f.tipoCbte === "FA");
+  const anioAnt = mes === 1 ? anio - 1 : anio;
+  const mesAnt = mes === 1 ? 12 : mes - 1;
+  return delMes(anio, mes).concat(delMes(anioAnt, mesAnt));
+}
+
 
 // ── GET /historial ─────────────────────────────────────────────
 // Búsqueda de comprobantes por mes/año + término libre (CUIT o nombre).
