@@ -64,7 +64,7 @@ const app = express();
 app.use(express.json({ limit: "50mb" }));
 app.use(cors());
 
-const APP_VERSION = "2026-12-REMITO-CIFRAS-PEGADAS";
+const APP_VERSION = "2026-12-REMITO-CIFRAS-PEGADAS-2";
 const DEBUG = String(process.env.DEBUG || "0") === "1";
 
 const CUIT_DISTRIBUIDORA = Number(process.env.CUIT_DISTRIBUIDORA);
@@ -502,7 +502,7 @@ function normalizePdfText(texto) {
 
 function extractAllCuitts(texto) {
   const a = new Set();
-  for (const m of String(texto).matchAll(/\b(\d{2})-(\d{8})-(\d)\b/g)) a.add(`${m[1]}${m[2]}${m[3]}`);
+  for (const m of String(texto).matchAll(/(?<!\d)(\d{2})-(\d{8})-(\d)(?!\d)/g)) a.add(`${m[1]}${m[2]}${m[3]}`);   // 22/12/2026: «30-57872298-6Consumidor final» (pegado a la palabra siguiente) también cuenta
   for (const m of String(texto).matchAll(/\b(20|23|24|27|30|33|34)\d{9}\b/g)) a.add(m[0]);
   return [...a];
 }
