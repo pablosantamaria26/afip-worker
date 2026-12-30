@@ -30,6 +30,7 @@ const ImpBanco = require("./lib/impuestos-bancarios");
 const Ornella = require("./lib/conciliar-ornella");
 const OtroCanal = require("./lib/facturas-otro-canal");
 const Nunca = require("./lib/nunca-facturar");
+const PadronDni = require("./lib/padron-dni");
 const Ingresos = require("./lib/ingresos-extracto");
 const { crearCorridas } = require("./lib/corridas-extracto");   // 16/12/2026: corridas de a una y un solo mail al contador
 const CtaCte = require("./lib/extracto-cuenta-corriente");   // 01/12/2026: extracto de la cuenta corriente (texto tabulado .xls)
@@ -64,7 +65,7 @@ const app = express();
 app.use(express.json({ limit: "50mb" }));
 app.use(cors());
 
-const APP_VERSION = "2026-12-EMAILS-FALLIDOS";
+const APP_VERSION = "2026-12-PADRON-DNI";
 const DEBUG = String(process.env.DEBUG || "0") === "1";
 
 const CUIT_DISTRIBUIDORA = Number(process.env.CUIT_DISTRIBUIDORA);
@@ -461,12 +462,18 @@ async function getReceptorDesdePadron(cuitCliente, { fresco = false } = {}) {
   }
 
   // 4) Padrón A13 como respaldo si la constancia no trajo nombre o domicilio
-  if (final.nombre === nombreBase || !final.domicilioAfip) {
+  //    30/12/2026: también cuando la constancia no dejó determinar la condición. Una clave que el padrón informa como CUIL
+  //    (persona sin inscripción) no puede ser responsable inscripta: es consumidor final → Factura B. Antes se asumía RI.
+  if (final.nombre === nombreBase || !final.domicilioAfip || !final.condicionConfirmada) {
     try {
       const p13 = await afip.RegisterScopeThirteen.getTaxpayerDetails(cuitNum);
       const r13 = normalizePadronDetails(p13, cuitCliente);
       if (final.nombre === nombreBase && r13.nombre && r13.nombre !== nombreBase) final.nombre = r13.nombre;
       if (!final.domicilioAfip && r13.domicilioAfip) final.domicilioAfip = r13.domicilioAfip;
+      if (!final.condicionConfirmada && String(p13?.tipoClave || "").toUpperCase() === "CUIL") {
+        final.condicionIvaId = 5; final.condicionIVA = CONDICION_IVA_TXT[5]; final.condicionConfirmada = true;
+        final.detallePadron = "CUIL sin inscripción en IVA ni monotributo (padrón A13)";
+      }
     } catch (e) { errlog(`PADRON A13 error ${cuitStr}:`, e?.message || e); }
   }
 
@@ -932,6 +939,13 @@ app.get("/padron/:cuit", async (req, res) => {
   } catch (e) {
     res.status(500).json({ ok: false, message: e?.message });
   }
+});
+
+// 30/12/2026: cliente que solo da el DNI → el CUIL que le corresponde (lib/padron-dni.js). Solo lectura.
+PadronDni.montarPadronDni(app, {
+  idsPorDocumento: dni => afip.RegisterScopeThirteen.getTaxIDByDocument(dni),
+  receptor: cuit => getReceptorDesdePadron(cuit),
+  comprobante: rec => ({ letra: infoTipoCbte(comprobanteParaReceptor(rec).tipo).letra }),
 });
 
 // ── POST /importar-comprobante-afip ────────────────────────────
