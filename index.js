@@ -34,6 +34,7 @@ const PadronDni = require("./lib/padron-dni");
 const Ingresos = require("./lib/ingresos-extracto");
 const { crearCorridas } = require("./lib/corridas-extracto");   // 16/12/2026: corridas de a una y un solo mail al contador
 const CtaCte = require("./lib/extracto-cuenta-corriente");   // 01/12/2026: extracto de la cuenta corriente (texto tabulado .xls)
+const ExtractoXlsx = require("./lib/extracto-xlsx");          // 31/12/2026: Excel de la cuenta única o de la cuenta corriente
 
 // ── Generador de PDF local (Chromium de puppeteer, A4 con paginación propia) ──
 async function crearPdfLocal(html, _fileName) {
@@ -65,7 +66,7 @@ const app = express();
 app.use(express.json({ limit: "50mb" }));
 app.use(cors());
 
-const APP_VERSION = "2026-12-ORNELLA-PAGOS-PARTIDOS";
+const APP_VERSION = "2026-12-CTA-CTE-EXCEL";
 const DEBUG = String(process.env.DEBUG || "0") === "1";
 
 const CUIT_DISTRIBUIDORA = Number(process.env.CUIT_DISTRIBUIDORA);
@@ -3896,37 +3897,16 @@ async function procesarExtractoArchivo(jobId, { filePath, mimeType, origName }) 
       const wb   = XLSX.readFile(filePath);
       const sh   = wb.Sheets[wb.SheetNames[0]];
       const rows = XLSX.utils.sheet_to_json(sh, { header: 1, defval: "" });
-      try { impuestosLeidos = ImpBanco.leerImpuestosExtracto(rows); console.log(`✅ [Extracto XLSX] Impuestos/retenciones/pagos: ${impuestosLeidos.movimientos.length} (a revisar: ${impuestosLeidos.aRevisar.length})`); }
+      /* 31/12/2026: el Excel puede ser de la cuenta única o de la cuenta corriente (desde diciembre el banco la exporta
+         como Excel de verdad, con el importe en la columna «Cuenta Corriente»). lib/extracto-xlsx.js decide la cuenta y
+         lee las transferencias; la cuenta corriente factura con el catálogo Queruclor y sus impuestos llevan la cuenta
+         en la huella, igual que con el lector tabulado. */
+      const lect = ExtractoXlsx.leer(rows);
+      if (lect.cuenta && lect.cuenta.tipo !== "unica") cuentaInfo = lect.cuenta;
+      try { impuestosLeidos = ImpBanco.leerImpuestosExtracto(rows, cuentaInfo ? cuentaInfo.corta : ""); console.log(`✅ [Extracto XLSX] Impuestos/retenciones/pagos: ${impuestosLeidos.movimientos.length} (a revisar: ${impuestosLeidos.aRevisar.length})`); }
       catch (eImp) { console.warn("⚠️ [Extracto] No se pudieron leer las retenciones:", eImp?.message); }
-      let dataStart = 0;
-      for (let i = 0; i < rows.length; i++) {
-        const row = rows[i].map(c => String(c).toLowerCase());
-        if (row.some(c => c.includes("fecha")) && row.some(c => c.includes("descripci"))) { dataStart = i + 1; break; }
-      }
-      for (let i = dataStart; i < rows.length; i++) {
-        const r = rows[i];
-        const desc = String(r[3] || "");
-        const descLow = desc.toLowerCase();
-        if (!descLow.includes("transf") || !descLow.includes("recibid")) continue;
-        const cellVal = String(r[5] || "0").trim();
-        const monto   = cellVal.includes(",")
-          ? parseFloat(cellVal.replace(/\./g, "").replace(",", "."))
-          : parseFloat(cellVal);
-        if (!monto || monto <= 0) continue;
-        const fechaRaw = String(r[1] || "");
-        let fecha = "";
-        const fm = fechaRaw.match(/(\d{2})\/(\d{2})\/(\d{4})/);
-        if (fm) fecha = `${fm[3]}-${fm[2]}-${fm[1]}`;
-        let nombre = "";
-        const nm = desc.match(/\bde\s+(.+?)\s*\//i);
-        if (nm) nombre = nm[1].trim().replace(/\s+/g, " ");
-        let cuit = null;
-        const cm = desc.match(/\/\s*(\d{10,11})\s*$/);
-        if (cm) cuit = cm[1];
-        const referencia = String(r[4] || "").trim();
-        movimientos.push({ fecha, nombre, monto, descripcion: desc, cuit, referencia });
-      }
-      console.log(`✅ [Extracto XLSX] Movimientos entrantes: ${movimientos.length}`);
+      movimientos = lect.movimientos.map(t => ({ fecha: t.fecha, nombre: t.nombre, monto: t.monto, descripcion: t.descripcion, cuit: t.cuit, referencia: t.referencia }));
+      console.log(`✅ [Extracto XLSX ${cuentaInfo ? cuentaInfo.corta : "Cta. única"}] Movimientos entrantes: ${movimientos.length} (propias ${lect.movimientos.filter(t => t.propia).length})`);
 
     } else if (isPdf) {
       const fileBuffer = fs.readFileSync(filePath);
