@@ -35,6 +35,21 @@ const pg = (id, fecha, importe, doc, comprobantes = "C 00003-00000001", estados 
   r = O.emparejar([tr("2026-11-14", 88130, "20452262046")], []);
   t("cliente de Mercado Limpio (sin pago de Ornella) → libre", r.marcas[0] === null);
 
+  console.log("\n2b · Pagos partidos (31/12/2026: una transferencia, dos pagos de Ornella)");
+  /* datos inventados: dos señas iguales del mismo documento para una sola transferencia por la suma */
+  r = O.emparejar([tr("2026-12-24", 560000, "27311111117")], [pg("a", "2026-12-24", 280000, "31111111", "C 00003-00000055"), pg("b", "2026-12-24", 280000, "31111111", "C 00003-00000056")]);
+  t("dos pagos iguales que suman la transferencia → de Ornella, con los dos comprobantes", r.marcas[0] && r.marcas[0].tipo === "ornella" && r.marcas[0].comprobante === "C 00003-00000055 + C 00003-00000056" && r.marcas[0].pagos === 2 && r.sinTransferencia.length === 0, r);
+  r = O.emparejar([tr("2026-12-21", 300000, "20322222223")], [pg("a", "2026-12-21", 200000, "32222222", "C 00003-00000049"), pg("b", "2026-12-21", 100000, "32222222", "C 00003-00000050")]);
+  t("dos pagos distintos ($200.000 + $100.000) que suman $300.000 → de Ornella", r.marcas[0] && r.marcas[0].tipo === "ornella" && r.marcas[0].importe === 300000, r);
+  r = O.emparejar([tr("2026-12-21", 300000, "20322222223")], [pg("a", "2026-12-21", 200000, "32222222"), pg("b", "2026-12-21", 150000, "32222222")]);
+  t("si los pagos NO suman la transferencia → libre (no se inventa)", r.marcas[0] === null && r.sinTransferencia.length === 2, r);
+  r = O.emparejar([tr("2026-12-21", 300000, "20322222223")], [pg("a", "2026-12-21", 200000, "32222222"), pg("b", "2026-12-21", 100000, "33333333")]);
+  t("pagos de documentos distintos no se suman", r.marcas[0] === null, r);
+  r = O.emparejar([tr("2026-12-21", 300000, "20322222223")], [pg("a", "2026-12-05", 200000, "32222222"), pg("b", "2026-12-21", 100000, "32222222")]);
+  t("un pago fuera de la ventana de fechas no se suma", r.marcas[0] === null, r);
+  r = O.emparejar([tr("2026-12-21", 300000, "20322222223"), tr("2026-12-22", 200000, "20322222223")], [pg("a", "2026-12-21", 200000, "32222222"), pg("b", "2026-12-21", 100000, "32222222")]);
+  t("el pago exacto se empareja primero y no se vuelve a usar en la suma", r.marcas[1] && r.marcas[1].tipo === "ornella" && r.marcas[0] === null, r);
+
   console.log("\n3 · Qué se hace al facturar");
   let d = O.decidir({}, null, "timeout");
   t("si no se pudo consultar a Ornella: NO se emite y se informa el error", !d.emitir && d.resultado.ok === false && /Ornella/.test(d.resultado.error));
